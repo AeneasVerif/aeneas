@@ -126,16 +126,16 @@ structure Foo.«x86_64-apple-darwin» where
 structure Foo.«aarch64-apple-darwin» where
   data : Array Std.U16 4#usize
 
-/-- [multi_target::{multi_target::Foo::x86_64-apple-darwin}::f]:
-    Source: 'tests/src/multi-target.rs', lines 83:4-83:18 -/
-def «Foox86_64-apple-darwin».f
-  (self : Foo.«x86_64-apple-darwin») : Result Unit := do
-  ok ()
-
 /-- [multi_target::{multi_target::Foo::aarch64-apple-darwin}::f]:
     Source: 'tests/src/multi-target.rs', lines 83:4-83:18 -/
 def «Fooaarch64-apple-darwin».f
   (self : Foo.«aarch64-apple-darwin») : Result Unit := do
+  ok ()
+
+/-- [multi_target::{multi_target::Foo::x86_64-apple-darwin}::f]:
+    Source: 'tests/src/multi-target.rs', lines 83:4-83:18 -/
+def «Foox86_64-apple-darwin».f
+  (self : Foo.«x86_64-apple-darwin») : Result Unit := do
   ok ()
 
 end multi_target
