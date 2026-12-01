@@ -2,7 +2,7 @@
 //@ [lean] subdir=VecMethods
 #![feature(register_tool)]
 #![register_tool(verify)]
-//! Tests for the Lean models of `Vec` methods (`Vec::is_empty`).
+//! Tests for the Lean models of `Vec` methods (`Vec::is_empty`, `Vec::insert`).
 //!
 //! `new_is_empty` and `pushed_is_empty` are the examples of the documentation of
 //! `Vec::is_empty` (<https://doc.rust-lang.org/std/vec/struct.Vec.html#method.is_empty>).
@@ -45,6 +45,15 @@ pub fn test_first_or() {
     assert_eq!(first_or(&v, 7), 3);
 }
 
+#[verify::test]
+pub fn test_insert_at_len() {
+    let mut v = Vec::new();
+    v.push(1u32);
+    v.insert(1, 2);
+    assert_eq!(v.len(), 2);
+    assert_eq!(v[1], 2);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +63,6 @@ mod tests {
         test_new_is_empty();
         test_pushed_is_empty();
         test_first_or();
+        test_insert_at_len();
     }
 }
