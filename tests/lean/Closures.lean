@@ -260,15 +260,6 @@ def call_closure2 : Result Std.U32 := do
 def u8_id (x : Std.U8) : Result Std.U8 := do
   ok x
 
-/-- [closures::{impl core::ops::function::FnMut<(u8,), u8> for closures::u8_id}::call_mut]:
-    Source: 'tests/src/closures.rs', lines 43:0-45:1 -/
-def P.Insts.CoreOpsFunctionFnMutTupleU8U8.call_mut
-  (f : Std.U8 → Result Std.U8) (i : Std.U8) :
-  Result (Std.U8 × (Std.U8 → Result Std.U8))
-  := do
-  let i1 ← u8_id i
-  ok (i1, f)
-
 /-- [closures::{impl core::ops::function::FnOnce<(u8,), u8> for closures::u8_id}::call_once]:
     Source: 'tests/src/closures.rs', lines 43:0-45:1 -/
 def P.Insts.CoreOpsFunctionFnOnceTupleU8U8.call_once
@@ -282,6 +273,15 @@ def P.Insts.CoreOpsFunctionFnOnceTupleU8U8 : core.ops.function.FnOnce (Std.U8
   → Result Std.U8) Std.U8 Std.U8 := {
   call_once := P.Insts.CoreOpsFunctionFnOnceTupleU8U8.call_once
 }
+
+/-- [closures::{impl core::ops::function::FnMut<(u8,), u8> for closures::u8_id}::call_mut]:
+    Source: 'tests/src/closures.rs', lines 43:0-45:1 -/
+def P.Insts.CoreOpsFunctionFnMutTupleU8U8.call_mut
+  (f : Std.U8 → Result Std.U8) (i : Std.U8) :
+  Result (Std.U8 × (Std.U8 → Result Std.U8))
+  := do
+  let i1 ← u8_id i
+  ok (i1, f)
 
 /-- Trait implementation: [closures::{impl core::ops::function::FnMut<(u8,), u8> for closures::u8_id}]
     Source: 'tests/src/closures.rs', lines 43:0-45:1 -/

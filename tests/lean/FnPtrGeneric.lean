@@ -35,21 +35,6 @@ axiom core.mem.maybe_uninit.MaybeUninit (T : Type _) : Type
 def incr (x : Std.U8) : Result Std.U8 := do
   x + 1#u8
 
-/-- [fn_ptr_generic::{impl core::ops::function::Fn<(u8,), u8> for fn_ptr_generic::incr}::call]:
-    Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
-def P.Insts.CoreOpsFunctionFnTupleU8U8.call
-  (f : Std.U8 → Result Std.U8) (i : Std.U8) : Result Std.U8 := do
-  incr i
-
-/-- [fn_ptr_generic::{impl core::ops::function::FnMut<(u8,), u8> for fn_ptr_generic::incr}::call_mut]:
-    Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
-def P.Insts.CoreOpsFunctionFnMutTupleU8U8.call_mut
-  (f : Std.U8 → Result Std.U8) (i : Std.U8) :
-  Result (Std.U8 × (Std.U8 → Result Std.U8))
-  := do
-  let i1 ← incr i
-  ok (i1, f)
-
 /-- [fn_ptr_generic::{impl core::ops::function::FnOnce<(u8,), u8> for fn_ptr_generic::incr}::call_once]:
     Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
 def P.Insts.CoreOpsFunctionFnOnceTupleU8U8.call_once
@@ -64,6 +49,15 @@ def P.Insts.CoreOpsFunctionFnOnceTupleU8U8 : core.ops.function.FnOnce (Std.U8
   call_once := P.Insts.CoreOpsFunctionFnOnceTupleU8U8.call_once
 }
 
+/-- [fn_ptr_generic::{impl core::ops::function::FnMut<(u8,), u8> for fn_ptr_generic::incr}::call_mut]:
+    Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
+def P.Insts.CoreOpsFunctionFnMutTupleU8U8.call_mut
+  (f : Std.U8 → Result Std.U8) (i : Std.U8) :
+  Result (Std.U8 × (Std.U8 → Result Std.U8))
+  := do
+  let i1 ← incr i
+  ok (i1, f)
+
 /-- Trait implementation: [fn_ptr_generic::{impl core::ops::function::FnMut<(u8,), u8> for fn_ptr_generic::incr}]
     Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
 @[reducible]
@@ -72,6 +66,12 @@ def P.Insts.CoreOpsFunctionFnMutTupleU8U8 : core.ops.function.FnMut (Std.U8 →
   FnOnceInst := P.Insts.CoreOpsFunctionFnOnceTupleU8U8
   call_mut := P.Insts.CoreOpsFunctionFnMutTupleU8U8.call_mut
 }
+
+/-- [fn_ptr_generic::{impl core::ops::function::Fn<(u8,), u8> for fn_ptr_generic::incr}::call]:
+    Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
+def P.Insts.CoreOpsFunctionFnTupleU8U8.call
+  (f : Std.U8 → Result Std.U8) (i : Std.U8) : Result Std.U8 := do
+  incr i
 
 /-- Trait implementation: [fn_ptr_generic::{impl core::ops::function::Fn<(u8,), u8> for fn_ptr_generic::incr}]
     Source: 'tests/src/fn_ptr_generic.rs', lines 7:0-9:1 -/
