@@ -178,6 +178,51 @@ theorem Vec.push_spec {α : Type u} (v : Vec α) (x : α) (h : v.val.length < Us
   v1.val = v.val ++ [x] ⦄ := by
   unfold push; grind
 
+/-- Model of `Vec::pop` (<https://doc.rust-lang.org/std/vec/struct.Vec.html#method.pop>):
+    removes the last element and returns it, or returns `none` if the vector is empty.
+
+    The standard library defines it as:
+    ```rust
+    pub fn pop(&mut self) -> Option<T> {
+        if self.len == 0 {
+            None
+        } else {
+            self.len -= 1;
+            unsafe {
+                core::hint::assert_unchecked(self.len < self.capacity());
+                Some(ptr::read(self.as_ptr().add(self.len())))
+            }
+        }
+    }
+    ```
+    The model has the same two cases, and it does not fail, because `pop` does not panic. `n` is
+    the decremented length: `pop` returns the element at index `n` and keeps the first `n`. -/
+@[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::pop" (keepParams := [true,false])]
+def Vec.pop {α : Type u} (v : Vec α) : Result (Option α × Vec α) :=
+  if h : v.val.length = 0 then ok (none, v)
+  else
+    let n := v.val.length - 1
+    ok (some (v.val[n]'(by scalar_tac)), .from (v.val.take n) (by scalar_tac))
+
+/-- `alloc::vec::Vec::pop`: `x` is the last element of `v`, if there is one, and `v'` is `v`
+    without it. The last two conjuncts follow from the first two. They give the length to
+    `scalar_tac`, and the two cases on `x` in the form of `Vec.push_spec`: `none` means `v` is
+    empty, and `some a` means `v` is `v'` followed by `a`. -/
+@[step]
+theorem Vec.pop.spec {α : Type u} (v : Vec α) :
+    Vec.pop v ⦃ x v' =>
+      x = v.val.getLast? ∧
+      v'.val = v.val.dropLast ∧
+      v'.length = v.length - 1 ∧
+      match x with
+      | none => v.val = []
+      | some a => v'.val ++ [a] = v.val ⦄ := by
+  unfold pop
+  split
+  · simp_all
+  · simp [List.getLast?_eq_getElem?, List.dropLast_eq_take, List.take_append_getElem]
+    scalar_tac
+
 @[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::insert" (keepParams := [true, false])]
 def Vec.insert {α : Type u} (v: Vec α) (i: Usize) (x: α) : Result (Vec α) :=
   if i.val < v.length then
