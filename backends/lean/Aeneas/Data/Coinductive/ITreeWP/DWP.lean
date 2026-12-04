@@ -112,6 +112,24 @@ theorem DWP.bind
       rw [itree_vis_bind]
       exact .vis hWp
 
+theorem DWP.bind_iff {m : ITree E α} {k : α → ITree E β} {Q : θ.Post β} :
+    DWP θ (ITree.bind m k) Q s ↔ DWP θ m (fun a => DWP θ (k a) Q) s := by
+  refine ⟨fun h => ?_, fun h => h.bind fun _ _ => id⟩
+  -- Induct on the bound tree, keeping the induction hypothesis for every possible prefix.
+  let X : ITreePred θ β := fun t s' => DWP θ t Q s' ∧
+    ∀ m' : ITree E α, t = ITree.bind m' k → DWP θ m' (fun a => DWP θ (k a) Q) s'
+  suffices closed : entails (FunctionalWP False θ Q X) X from (DWP.least closed _ _ h).2 m rfl
+  intro t s' layer
+  have ht : DWP θ t Q s' := DWP.intro (layer.mono id (fun _ _ => id) fun _ _ ih => ih.1)
+  refine ⟨ht, ?_⟩
+  rintro m' rfl
+  cases m' using ITree.cases with
+  | ret a => simpa only [ITree.pure_eq_ret, itree_ret_bind, DWP.ret_iff] using ht
+  | div => exact (DWP.div_false (itree_div_bind k ▸ ht)).elim
+  | vis e cont =>
+    rw [itree_vis_bind, FunctionalWP.vis] at layer
+    exact DWP.vis (θ.wp_monotonic (fun a _ ih => ih.2 (cont a) rfl) layer)
+
 theorem DWP.and_iff [θ.Conjunctive] :
     DWP θ m (fun value s' => Q₁ value s' ∧ Q₂ value s') s ↔ DWP θ m Q₁ s ∧ DWP θ m Q₂ s := by
   refine ⟨fun h => ⟨h.mono fun _ _ hq => hq.1, h.mono fun _ _ hq => hq.2⟩, fun ⟨h₁, h₂⟩ => ?_⟩
