@@ -112,6 +112,18 @@ theorem DWLP.bind
         exact θ.wp_monotonic (fun _ _ hChild => Or.inl ⟨_, rfl, hChild⟩) hSpec.vis_view
   · exact hSpec.step.mono id (fun _ _ => id) fun _ _ => Or.inr
 
+theorem DWLP.bind_iff {m : ITree E α} {k : α → ITree E β} {Q : θ.Post β} :
+    DWLP θ (ITree.bind m k) Q s ↔ DWLP θ m (fun a => DWLP θ (k a) Q) s := by
+  refine ⟨fun h => coinduction (fun t s' => DWLP θ (ITree.bind t k) Q s') ?_ h,
+    fun h => h.bind fun _ _ => id⟩
+  intro t s' ht
+  cases t using ITree.cases with
+  | ret a => simpa only [ITree.pure_eq_ret, itree_ret_bind, FunctionalWP.ret] using ht
+  | div => simp only [FunctionalWP.div]
+  | vis e cont =>
+    rw [itree_vis_bind] at ht
+    exact FunctionalWP.vis ▸ ht.vis_view
+
 theorem DWLP.and_iff [θ.Conjunctive] :
     DWLP θ m (fun value s' => Q₁ value s' ∧ Q₂ value s') s ↔ DWLP θ m Q₁ s ∧ DWLP θ m Q₂ s := by
   refine ⟨fun h => ⟨h.mono fun _ _ hq => hq.1, h.mono fun _ _ hq => hq.2⟩, fun ⟨h₁, h₂⟩ => ?_⟩
