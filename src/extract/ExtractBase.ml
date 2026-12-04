@@ -1627,13 +1627,9 @@ let ctx_fun_global_name_to_extract_string (meta : T.item_meta)
   let rec is_blanket_method (name : llbc_name) : bool =
     match name with
     | [] | [ _ ] -> false
-    | [ PeImpl (ImplElemTrait impl_id); _ ] ->
+    | [ PeImpl (ImplElemTrait (_, impl_trait, _)); _ ] ->
         (* This is a trait impl method: check if the impl is a blanket impl *)
-        let trait_impl =
-          [%silent_unwrap] meta.span
-            (TraitImplId.Map.find_opt impl_id ctx.crate.trait_impls)
-        in
-        let args = trait_impl.impl_trait.generics in
+        let args = impl_trait.binder_value.generics in
         begin
           match args.types with
           | TVar _ :: _ -> true
