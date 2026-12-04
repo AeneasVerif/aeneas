@@ -31,7 +31,7 @@ unseal Result
 
 @[expose] section
 
-/-- The WP of `RustEffect`. Its unit state can inhabit the result universe required by `mvcgen`. -/
+/-- The WP of the effects of Rust programs (`RustEffect`). -/
 @[reducible]
 def effectWP : EffectWP RustEffect where
   State := PUnit
