@@ -323,7 +323,8 @@ local instance : WPMonad (ITree StateEffect) (.arg Nat .pure) := DWP.mvcgenWPMon
 
 example (s : Nat) : ⦃ fun start => ⌜start = s⌝ ⦄ increment
     ⦃ ⇓ n stop => ⌜n = s ∧ stop = s + 1⌝ ⦄ := by
-  mvcgen [increment] <;> grind
+  mvcgen [increment]
+  grind
 
 example (s : Nat) : ⦃ fun start => ⌜start = s⌝ ⦄
     (do
@@ -350,7 +351,7 @@ example (b : Bool) : ⦃ ⌜True⌝ ⦄
       let n ← if b then ITree.div else pure 7
       return n + 1 : ITree StateEffect Nat)
     ⦃ ⇓ n => ⌜n = 8⌝ ⦄ := by
-  mvcgen <;> grind
+  mvcgen
 
 end Partial
 end Aeneas.Data.Coinductive.StateTest.MVCGen

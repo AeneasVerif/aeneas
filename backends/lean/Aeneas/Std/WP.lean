@@ -33,31 +33,31 @@ unseal Result
 
 /-- The WP of `RustEffect`. Its unit state can inhabit the result universe required by `mvcgen`. -/
 @[reducible]
-def effectWP.{u} : EffectWP.{u, 0} RustEffect where
+def effectWP : EffectWP RustEffect where
   State := PUnit
   wp effect _ _ :=
     match effect with
     | .fail _ => False
 
-instance : EffectWP.Monotonic effectWP.{u} where
+instance : EffectWP.Monotonic effectWP where
   wp_monotonic _ := False.elim
 
-instance : EffectWP.Conjunctive effectWP.{u} where
+instance : EffectWP.Conjunctive effectWP where
   wp_conj := by
     intro _ _ _ hNonempty hAll
     obtain ⟨C₀, hC₀⟩ := hNonempty
     exact (hAll C₀ hC₀).elim
 
-instance : EffectWP.ExcludedMiracle effectWP.{u} where
+instance : EffectWP.ExcludedMiracle effectWP where
   wp_excludedMiracle := by
     rintro ⟨⟩ _ h
     exact h
 
 def spec (m : Result α) (p : Post α) : Prop :=
-  DWP effectWP.{0} m (fun value _ => p value) ()
+  DWP effectWP m (fun value _ => p value) ()
 
 def dspec (m : Result α) (p : Post α) : Prop :=
-  DWLP effectWP.{0} m (fun value _ => p value) ()
+  DWLP effectWP m (fun value _ => p value) ()
 
 theorem spec_dspec (α) (x : Result α) (p: Post α) : spec x p → dspec x p :=
   DWP.toPartial
@@ -681,8 +681,9 @@ open Aeneas.Data.Coinductive
 open Std.Do
 
 unseal Result in
-/-- `mvcgen` interprets `Result` triples as partial correctness. -/
-instance Result.instWPMonad : WPMonad Result.{u} (.arg PUnit .pure) := DWLP.mvcgenWPMonad effectWP
+/-- Interpret `Result` triples with the same unit-state WP as `dspec` at every result universe. -/
+instance Result.instWPMonad : WPMonad Result (.arg PUnit .pure) :=
+  DWLP.mvcgenWPMonad effectWP (Equiv.punitEquivPUnit : _ ≃ Unit)
 
 -- Translated programs use these names for the monad operations.
 @[mvcgen_simp] theorem mvcgen_ok (a : α) : ok a = (pure a : Result α) := (pure_tc_eq a).symm
@@ -690,17 +691,14 @@ instance Result.instWPMonad : WPMonad Result.{u} (.arg PUnit .pure) := DWLP.mvcg
 @[mvcgen_simp] theorem mvcgen_bind (x : Result α) (k : α → Result β) : Std.bind x k = (x >>= k) :=
   (bind_tc_eq x k).symm
 
-@[spec] theorem div_spec {α : Type u} (Q : PostCond α (.arg PUnit .pure)) :
+@[spec] theorem div_spec {α} (Q : PostCond α (.arg PUnit .pure)) :
     ⦃ ⌜True⌝ ⦄ (div : Result α) ⦃ Q ⦄ := fun _ _ => DWLP.div
 
-theorem dspec_to_mvcgen {α : Type u} {x : Result α} {Q : α → Prop} (h : dspec x Q) :
-    ⦃ ⌜True⌝ ⦄ x ⦃ ⇓ r => ⌜Q r⌝ ⦄ := by
-  cases x with
-  | ret a => exact fun _ _ => DWLP.ret_iff.mpr ((dspec_ok a).mp h)
-  | vis _ _ => exact ((dspec_vis _ _).mp h).elim
-  | div => exact fun _ _ => DWLP.div
+theorem dspec_to_mvcgen {α} {x : Result α} {Q : α → Prop} (h : dspec x Q) :
+    ⦃ ⌜True⌝ ⦄ x ⦃ ⇓ r => ⌜Q r⌝ ⦄ :=
+  fun _ _ => h
 
-theorem spec_to_mvcgen {α : Type u} {x : Result α} {Q : α → Prop} (h : spec x Q) :
+theorem spec_to_mvcgen {α} {x : Result α} {Q : α → Prop} (h : spec x Q) :
     ⦃ ⌜True⌝ ⦄ x ⦃ ⇓ r => ⌜Q r⌝ ⦄ :=
   dspec_to_mvcgen (spec_dspec α x Q h)
 

@@ -39,13 +39,13 @@ private def maybeDiv (b : Bool) (x : U8) : Result U8 := if b then .div else .ok 
     maybeDiv b x ⦃ r => r = x ⦄div := by
   cases b <;> simp [maybeDiv]
 
-example {α : Type u} (a : α) (b : Bool) :
+example (a : α) (b : Bool) :
     ⦃ ⌜True⌝ ⦄ (Aeneas.Std.bind (if b then div else ok a) ok) ⦃ ⇓ r => ⌜r = a⌝ ⦄ := by
   mvcgen
 
 unseal Result in
-example {α : Type u} (e : Error) : ¬ (⦃ ⌜True⌝ ⦄ (fail e : Result α) ⦃ ⇓ _ => ⌜True⌝ ⦄) :=
-  fun h => Data.Coinductive.DWLP.vis_view (θ := Aeneas.Std.WP.effectWP.{u}) (h .unit trivial)
+example {α} (e : Error) : ¬ (⦃ ⌜True⌝ ⦄ (fail e : Result α) ⦃ ⇓ _ => ⌜True⌝ ⦄) :=
+  fun h => Data.Coinductive.DWLP.vis_view (θ := Aeneas.Std.WP.effectWP) (h .unit trivial)
 
 -- Compose a total scalar spec with a partial spec that may diverge.
 example (b : Bool) {x y : U8} (hmax : x.val + y.val ≤ U8.max) :
