@@ -31,4 +31,24 @@ example (arr : Array U8 25#usize) (i : Usize) (a : U8) (hi : i < arr.length) :
     ⦃ ⌜ True ⌝ ⦄
       Array.update arr i a
     ⦃ ⇓ r => ⌜ r.get? i = some a ⌝ ⦄ := by
-  mvcgen; grind
+  mvcgen <;> grind
+
+private def maybeDiv (b : Bool) (x : U8) : Result U8 := if b then .div else .ok x
+
+@[local step] private theorem maybeDiv_spec (b : Bool) (x : U8) :
+    maybeDiv b x ⦃ r => r = x ⦄div := by
+  cases b <;> simp [maybeDiv]
+
+example {α : Type u} (a : α) (b : Bool) :
+    ⦃ ⌜True⌝ ⦄ (Aeneas.Std.bind (if b then div else ok a) ok) ⦃ ⇓ r => ⌜r = a⌝ ⦄ := by
+  mvcgen
+
+unseal Result in
+example {α : Type u} (e : Error) : ¬ (⦃ ⌜True⌝ ⦄ (fail e : Result α) ⦃ ⇓ _ => ⌜True⌝ ⦄) :=
+  fun h => Data.Coinductive.DWLP.vis_view (θ := Aeneas.Std.WP.effectWP.{u}) (h .unit trivial)
+
+-- Compose a total scalar spec with a partial spec that may diverge.
+example (b : Bool) {x y : U8} (hmax : x.val + y.val ≤ U8.max) :
+    ⦃ ⌜True⌝ ⦄ (do let z ← x + y; maybeDiv b z)
+    ⦃ ⇓ r => ⌜r.val = x.val + y.val⌝ ⦄ := by
+  mvcgen <;> scalar_tac

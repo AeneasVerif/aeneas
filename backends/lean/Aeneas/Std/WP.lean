@@ -31,33 +31,33 @@ unseal Result
 
 @[expose] section
 
-/-- The WP of the effects of Rust programs (`RustEffect`). -/
+/-- The WP of `RustEffect`. Its unit state can inhabit the result universe required by `mvcgen`. -/
 @[reducible]
-def effectWP : EffectWP RustEffect where
-  State := Unit
+def effectWP.{u} : EffectWP.{u, 0} RustEffect where
+  State := PUnit
   wp effect _ _ :=
     match effect with
     | .fail _ => False
 
-instance : EffectWP.Monotonic effectWP where
+instance : EffectWP.Monotonic effectWP.{u} where
   wp_monotonic _ := False.elim
 
-instance : EffectWP.Conjunctive effectWP where
+instance : EffectWP.Conjunctive effectWP.{u} where
   wp_conj := by
     intro _ _ _ hNonempty hAll
     obtain ⟨C₀, hC₀⟩ := hNonempty
     exact (hAll C₀ hC₀).elim
 
-instance : EffectWP.ExcludedMiracle effectWP where
+instance : EffectWP.ExcludedMiracle effectWP.{u} where
   wp_excludedMiracle := by
     rintro ⟨⟩ _ h
     exact h
 
 def spec (m : Result α) (p : Post α) : Prop :=
-  DWP effectWP m (fun value _ => p value) ()
+  DWP effectWP.{0} m (fun value _ => p value) ()
 
 def dspec (m : Result α) (p : Post α) : Prop :=
-  DWLP effectWP m (fun value _ => p value) ()
+  DWLP effectWP.{0} m (fun value _ => p value) ()
 
 theorem spec_dspec (α) (x : Result α) (p: Post α) : spec x p → dspec x p :=
   DWP.toPartial
@@ -677,69 +677,32 @@ namespace Aeneas.Std.WP
 -/
 
 open Aeneas.Std Result
+open Aeneas.Data.Coinductive
 open Std.Do
 
--- mvcgen does not support all types of effects, and currently this implementation only works with fail and div.
--- This option is set here so that this same code works for any extension to RustEffect.Input
-set_option match.ignoreUnusedAlts true
--- There are three types of exceptions in the type: the Error from Result.fail,
--- a dummy exception thrown when any other effect is used, and Result.div.
-instance Result.instWP : WP Result.{u} (.except (ULift Error) (.except PUnit (.except PUnit .pure))) where
-  wp x := {
-    trans Q := match x.match with
-      | .ok a => Q.1 a
-      | .vis eff _ =>
-        match eff with
-        | .fail e => Q.2.1 (ULift.up e)
-        | _ => Q.2.2.1 PUnit.unit
-      | .div => Q.2.2.2.1 .unit
-    conjunctiveRaw Q₁ Q₂ := by
-      apply SPred.bientails.of_eq
-      cases x <;> simp
-  }
-set_option match.ignoreUnusedAlts false
+unseal Result in
+/-- `mvcgen` interprets `Result` triples as partial correctness. -/
+instance Result.instWPMonad : WPMonad Result.{u} (.arg PUnit .pure) := DWLP.mvcgenWPMonad effectWP
 
-instance Result.instWPMonad : WPMonad Result (.except (ULift Error) (.except PUnit (.except PUnit .pure))) where
-  wp_pure a := by apply PredTrans.ext; intro Q; simp [PredTrans.apply, wp, WP.wp]; rfl
-  wp_bind x f := by
-    apply PredTrans.ext
-    intro Q
-    simp [PredTrans.apply, wp, WP.wp]
-    cases x
-    · cbv
-    · simp
-      rename_i i k
-      cases i; cbv
-    · cbv
+-- Translated programs use these names for the monad operations.
+@[mvcgen_simp] theorem mvcgen_ok (a : α) : ok a = (pure a : Result α) := (pure_tc_eq a).symm
 
+@[mvcgen_simp] theorem mvcgen_bind (x : Result α) (k : α → Result β) : Std.bind x k = (x >>= k) :=
+  (bind_tc_eq x k).symm
 
-theorem Result.of_wp {α : Type u} {x : Result α} (P : Result α → Prop) :
-    (⊢ₛ wp⟦x⟧ (fun a => ⌜P (.ok a)⌝,
-                  fun e => ⌜P (.fail e.down)⌝,
-                  fun _ => ⌜False⌝, -- unreachable: `RustEffect` currently only has the `fail` effect.
-                  fun .unit => ⌜P .div⌝, .unit)) → P x := by
-    intro hspec
-    simp only [WP.wp, PredTrans.apply] at hspec
-    split at hspec <;> simp_all
-    rename_i x eff heq a
-    cases eff
-    have : heq = PEmpty.elim := by funext; contradiction
-    simp [*] at *
-    trivial
+@[spec] theorem div_spec {α : Type u} (Q : PostCond α (.arg PUnit .pure)) :
+    ⦃ ⌜True⌝ ⦄ (div : Result α) ⦃ Q ⦄ := fun _ _ => DWLP.div
 
+theorem dspec_to_mvcgen {α : Type u} {x : Result α} {Q : α → Prop} (h : dspec x Q) :
+    ⦃ ⌜True⌝ ⦄ x ⦃ ⇓ r => ⌜Q r⌝ ⦄ := by
+  cases x with
+  | ret a => exact fun _ _ => DWLP.ret_iff.mpr ((dspec_ok a).mp h)
+  | vis _ _ => exact ((dspec_vis _ _).mp h).elim
+  | div => exact fun _ _ => DWLP.div
 
-/-- Lift an Aeneas step spec to an mvcgen-compatible `Triple`. -/
-theorem spec_to_mvcgen {α : Type u} {x : Result α} {Q : α → Prop}
-    (h : spec x Q) :
-    ⦃ ⌜ True ⌝ ⦄ x ⦃ ⇓ r => ⌜ Q r ⌝ ⦄ := by
-  cases x <;> simp_all [Triple, WP.wp, PredTrans.apply]
-
-theorem dspec_to_mvcgen {α : Type u} {x : Result α} {Q : α → Prop}
-    (h : dspec x Q) :
-    ⦃ ⌜ ¬ x = .div ⌝ ⦄ x ⦃ ⇓ r => ⌜ Q r ⌝ ⦄ := by
-  simp [Triple, WP.wp, PredTrans.apply, SPred.pure]
-  cases x <;> simp [*] at *
-  trivial
+theorem spec_to_mvcgen {α : Type u} {x : Result α} {Q : α → Prop} (h : spec x Q) :
+    ⦃ ⌜True⌝ ⦄ x ⦃ ⇓ r => ⌜Q r⌝ ⦄ :=
+  dspec_to_mvcgen (spec_dspec α x Q h)
 
 end Aeneas.Std.WP
 
