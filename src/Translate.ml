@@ -844,6 +844,14 @@ let export_functions_group_scc (fmt : Format.formatter) (config : gen_config)
      TODO: in practice splitting the code this way doesn't work so well: merge
      the start/end decl group functions with the extract_fun_decl function?
   *)
+  let fun_decl_group =
+    List.fold_left
+      (fun acc (d : Pure.fun_decl) ->
+        ExtractBase.IdSet.add
+          (ExtractBase.FunId (FromLlbc (Pure.FunId d.def_id, d.loop_id)))
+          acc)
+      ExtractBase.IdSet.empty decls
+  in
   (* Filter the definitions - we generate a list of continuations *)
   let extract_defs =
     List.mapi
@@ -876,7 +884,8 @@ let export_functions_group_scc (fmt : Format.formatter) (config : gen_config)
         then
           Some
             (fun () ->
-              Extract.extract_fun_decl ctx fmt kind has_decr_clause def;
+              Extract.extract_fun_decl ~fun_decl_group ctx fmt kind
+                has_decr_clause def;
               EmitJson.record_fun_if_enabled ctx def)
         else None)
       decls
@@ -1303,6 +1312,18 @@ let extract_file (config : gen_config) (ctx : gen_ctx) (fi : extract_file_info)
   EmitJson.begin_file_if_enabled ~filename:fi.filename ~namespace:fi.namespace
     ~in_namespace:fi.in_namespace;
 
+  let ctx =
+    if Config.backend () = Lean then
+      {
+        ctx with
+        lean_namespace = Some fi.namespace;
+        in_lean_namespace = fi.in_namespace;
+        open_lean_namespace = fi.open_namespace;
+        current_decl_prefixes = None;
+      }
+    else ctx
+  in
+
   (* Print the headers.
    * Note that we don't use the OCaml formatter for purpose: we want to control
    * line insertion (we have to make sure that some instructions like [open MODULE]
@@ -1555,6 +1576,17 @@ let extract_translated_crate (filename : string) (dest_dir : string)
       trait_impls_filter_type_args_map = Pure.TraitImplId.TreeMap.empty;
       trait_impls_filter_trait_clauses_map = Pure.TraitImplId.TreeMap.empty;
       extracted_opaque;
+      lean_namespace =
+        (if Config.backend () = Lean then
+           Some
+             (match !Config.namespace with
+             | Some namespace -> namespace
+             | None -> crate.name)
+         else None);
+      in_lean_namespace = false;
+      open_lean_namespace = false;
+      current_decl_prefixes = None;
+      current_decl_group = ExtractBase.IdSet.empty;
     }
   in
   (* Initialize EmitJson. *)

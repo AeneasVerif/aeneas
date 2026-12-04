@@ -1955,8 +1955,13 @@ let extract_template_lean_termination_and_decreasing (ctx : extraction_ctx)
     }
   in
   (* Retrieve the function name *)
-  let def_name =
-    ctx_get_termination_measure def.item_meta.span def.def_id def.loop_id ctx
+  let measure_id = TerminationMeasureId (def.def_id, def.loop_id) in
+  let raw_def_name = ctx_get_raw (Some def.item_meta.span) measure_id ctx in
+  let def_name = escape_name raw_def_name in
+  let ctx_decl =
+    ctx_enter_lean_decl
+      ~decl_group:(IdSet.singleton measure_id)
+      raw_def_name ctx
   in
   let def_body = Option.get def.body in
   let span = def.item_meta.span in
@@ -1982,7 +1987,7 @@ let extract_template_lean_termination_and_decreasing (ctx : extraction_ctx)
   F.pp_print_space fmt ();
   (* Extract the parameters *)
   let space = ref true in
-  let _, ctx_body, _ = extract_fun_parameters space ctx fmt def in
+  let _, ctx_body, _ = extract_fun_parameters space ctx_decl fmt def in
   (* Print the ":=" *)
   F.pp_print_space fmt ();
   F.pp_print_string fmt ":=";
@@ -2079,12 +2084,18 @@ let extract_fun_comment (ctx : extraction_ctx) (fmt : F.formatter)
     exception** of opaque (builtin/declared) functions for HOL4.
 
     See {!extract_fun_decl}. *)
-let extract_fun_decl_gen (ctx : extraction_ctx) (fmt : F.formatter)
-    (kind : decl_kind) (has_decreases_clause : bool) (def : fun_decl) : unit =
+let extract_fun_decl_gen ?(fun_decl_group : IdSet.t = IdSet.empty)
+    (ctx : extraction_ctx) (fmt : F.formatter) (kind : decl_kind)
+    (has_decreases_clause : bool) (def : fun_decl) : unit =
   [%sanity_check] def.item_meta.span (not def.is_global_decl_body);
   (* Retrieve the function name *)
-  let def_name =
-    ctx_get_local_function def.item_meta.span def.def_id def.loop_id ctx
+  let self_id = FunId (FromLlbc (Pure.FunId def.def_id, def.loop_id)) in
+  let raw_def_name = ctx_get_raw (Some def.item_meta.span) self_id ctx in
+  let def_name = escape_name raw_def_name in
+  let ctx =
+    ctx_enter_lean_decl
+      ~decl_group:(IdSet.add self_id fun_decl_group)
+      raw_def_name ctx
   in
   [%ltrace "Extracting function: " ^ def_name];
   (* Open the binders - it is easier to only manipulate variables which have unique ids *)
@@ -2450,13 +2461,15 @@ let extract_fun_decl_hol4_opaque (ctx : extraction_ctx) (fmt : F.formatter)
 
     This function should be inserted between calls to {!start_fun_decl_group}
     and {!end_fun_decl_group}. *)
-let extract_fun_decl (ctx : extraction_ctx) (fmt : F.formatter)
-    (kind : decl_kind) (has_decreases_clause : bool) (def : fun_decl) : unit =
+let extract_fun_decl ?(fun_decl_group : IdSet.t = IdSet.empty)
+    (ctx : extraction_ctx) (fmt : F.formatter) (kind : decl_kind)
+    (has_decreases_clause : bool) (def : fun_decl) : unit =
   [%sanity_check] def.item_meta.span (not def.is_global_decl_body);
   (* We treat HOL4 opaque functions in a specific manner *)
   if backend () = HOL4 && Option.is_none def.body then
     extract_fun_decl_hol4_opaque ctx fmt def
-  else extract_fun_decl_gen ctx fmt kind has_decreases_clause def
+  else
+    extract_fun_decl_gen ~fun_decl_group ctx fmt kind has_decreases_clause def
 
 (** Extract a global declaration body of the shape "QUALIF NAME : TYPE = BODY"
     with a custom body extractor.
@@ -2655,7 +2668,14 @@ let extract_global_decl_aux (ctx : extraction_ctx) (fmt : F.formatter)
     name ~public:global.item_meta.attr_info.public global.span;
   F.pp_print_space fmt ();
 
-  let decl_name = ctx_get_global span global.def_id ctx in
+  let global_id = GlobalId global.def_id in
+  let raw_decl_name = ctx_get_raw (Some span) global_id ctx in
+  let decl_name = escape_name raw_decl_name in
+  let ctx =
+    ctx_enter_lean_decl
+      ~decl_group:(IdSet.singleton global_id)
+      raw_decl_name ctx
+  in
   let output_ty = body.signature.output in
   (* Add the type parameters *)
   let ctx, type_params, cg_params, trait_clauses =
@@ -2935,7 +2955,49 @@ let extract_trait_decl_register_names (ctx : extraction_ctx)
   let ctx =
     extract_trait_decl_method_names ctx trait_decl trait_name builtin_info
   in
-  ctx
+  if Option.is_none builtin_info && backend () = Lean then
+    let span = Some trait_decl.item_meta.span in
+    let trait_constructor =
+      ctx_get_raw span (TraitDeclConstructorId trait_decl.def_id) ctx
+    in
+    let ctx =
+      ctx_register_lean_decl ~home:InNamespace (TraitDeclId trait_decl.def_id)
+        trait_name ctx
+    in
+    let ctx =
+      ctx_register_lean_decl ~home:InNamespace
+        (TraitDeclConstructorId trait_decl.def_id) trait_constructor ctx
+    in
+    let ctx = ctx_add_lean_inductive_name trait_name ctx in
+    let ctx = ctx_add_lean_ctor_name trait_constructor ctx in
+    let projector_names =
+      List.map
+        (fun (c : trait_param) ->
+          trait_name ^ "."
+          ^ ctx_get_raw span
+              (TraitParentClauseId (trait_decl.def_id, c.clause_id))
+              ctx)
+        trait_decl.parent_clauses
+      @ List.map
+          (fun (cid, _, _) ->
+            trait_name ^ "."
+            ^ ctx_get_raw span (TraitConstId (trait_decl.def_id, cid)) ctx)
+          trait_decl.consts
+      @ List.map
+          (fun (tid, _) ->
+            trait_name ^ "."
+            ^ ctx_get_raw span (TraitTypeId (trait_decl.def_id, tid)) ctx)
+          trait_decl.types
+      @ List.map
+          (fun (meth : trait_method) ->
+            trait_name ^ "."
+            ^ ctx_get_raw span
+                (TraitMethodId (trait_decl.def_id, meth.method_id))
+                ctx)
+          trait_decl.methods
+    in
+    ctx_add_lean_decls projector_names ctx
+  else ctx
 
 (** Similar to {!extract_type_decl_register_names} *)
 let extract_trait_impl_register_names (ctx : extraction_ctx)
@@ -2980,7 +3042,11 @@ let extract_trait_impl_register_names (ctx : extraction_ctx)
     | None -> ctx_compute_trait_impl_name ctx trait_impl
     | Some info -> info.extract_name
   in
-  ctx_add trait_impl.item_meta.span (TraitImplId trait_impl.def_id) name ctx
+  let id = TraitImplId trait_impl.def_id in
+  let ctx = ctx_add trait_impl.item_meta.span id name ctx in
+  if Option.is_none builtin_info then
+    ctx_register_lean_decl ~home:InNamespace id name ctx
+  else ctx
 
 (** Small helper.
 
@@ -3086,7 +3152,12 @@ let extract_trait_decl_method_items (ctx : extraction_ctx) (fmt : F.formatter)
 let extract_trait_decl (ctx : extraction_ctx) (fmt : F.formatter)
     (decl : trait_decl) : unit =
   (* Retrieve the trait name *)
-  let decl_name = ctx_get_trait_decl decl.item_meta.span decl.def_id ctx in
+  let decl_id = TraitDeclId decl.def_id in
+  let raw_decl_name = ctx_get_raw (Some decl.item_meta.span) decl_id ctx in
+  let decl_name = escape_name raw_decl_name in
+  let ctx =
+    ctx_enter_lean_decl ~decl_group:(IdSet.singleton decl_id) raw_decl_name ctx
+  in
   (* Add a break before *)
   F.pp_print_break fmt 0 0;
   (* Print a comment to link the extracted type to its original rust definition *)
@@ -3439,7 +3510,12 @@ let extract_trait_impl (ctx : extraction_ctx) (fmt : F.formatter)
   [%ltrace name_to_string ctx impl.item_meta.name];
   let span = impl.item_meta.span in
   (* Retrieve the impl name *)
-  let impl_name = ctx_get_trait_impl span impl.def_id ctx in
+  let impl_id = TraitImplId impl.def_id in
+  let raw_impl_name = ctx_get_raw (Some span) impl_id ctx in
+  let impl_name = escape_name raw_impl_name in
+  let ctx =
+    ctx_enter_lean_decl ~decl_group:(IdSet.singleton impl_id) raw_impl_name ctx
+  in
   (* Add a break before *)
   F.pp_print_break fmt 0 0;
   (* Print a comment to link the extracted type to its original rust definition *)
@@ -3771,6 +3847,7 @@ let extract_unit_test_if_marked (ctx : extraction_ctx) (fmt : F.formatter)
             F.pp_print_space fmt ());
           F.pp_print_string fmt ")%return."
       | Lean ->
+          let ctx = ctx_enter_lean_file_scope ctx in
           F.pp_print_string fmt "#guard";
           F.pp_print_space fmt ();
           F.pp_print_string fmt "(";
