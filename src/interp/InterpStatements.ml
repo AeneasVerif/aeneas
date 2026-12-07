@@ -705,6 +705,7 @@ and eval_block (config : config) (b : block) : stl_cm_fun =
 and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
  fun ctx ->
   [%ltrace "statement:\n" ^ statement_to_string_with_tab ctx st ^ "\n"];
+  InterpDrops.check_instantiations st.span ctx st;
   match st.kind with
   | Assign (p, rvalue) ->
       if
@@ -771,6 +772,7 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
          now we treat this as a no-op *)
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span (fun e -> e))
   | Drop (p, _, _, _) ->
+      InterpDrops.check_drop st.span p ctx;
       if !Config.drop_as_no_op then
         ([ (ctx, Unit) ], cf_singleton __FILE__ __LINE__ st.span)
       else

@@ -317,6 +317,12 @@ let try_read_place (span : Meta.span) (access : access_kind) (p : place)
   | Error err -> Error err
   | Ok (lid, read_value, _) -> Ok (lid, read_value)
 
+let try_read_place_opt (span : Meta.span) (access : access_kind) (p : place)
+    (ctx : eval_ctx) : tvalue option =
+  match try_read_place span access p ctx with
+  | Error _ -> None
+  | Ok (_, v) -> Some v
+
 let eval_place (span : Meta.span) (access : access_kind) (p : place)
     (ctx : eval_ctx) : loan_id option * tvalue * path =
   let access = access_kind_to_projection_access access in

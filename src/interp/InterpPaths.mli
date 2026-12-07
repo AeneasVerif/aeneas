@@ -56,6 +56,11 @@ val update_ctx_along_write_place :
 val read_place :
   Meta.span -> access_kind -> place -> eval_ctx -> loan_id option * tvalue
 
+(** Same as {!read_place} but return [None] instead of failing if the value is
+    not accessible. *)
+val try_read_place_opt :
+  Meta.span -> access_kind -> place -> eval_ctx -> tvalue option
+
 (** Update the value at a given place, provided the place **does not refer to a
     global** (globals are handled elsewhere).
 

@@ -1,0 +1,74 @@
+[[92mInfo[39m ] Imported: tests/llbc/drop_impl_errors.llbc
+[[91mError[39m] Can not drop `_g` (of type `drop_impl_errors::Guard<'_>`): the type `drop_impl_errors::Guard<'_>` implements `Drop`. Aeneas can not translate the code that this drop runs. Use the option `-ignore-drop-code` to translate the drop as a no-op (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 20:4-20:5
+Compiler source: interp/InterpDrops.ml, line 46
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::drop_guard because of previous error
+Name pattern: 'drop_impl_errors::drop_guard'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 17:0-22:1
+Source: 'tests/src/drop-impl-errors.rs', lines 20:4-20:5
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not drop `_c` (of type `drop_impl_errors::Counter`): the type `drop_impl_errors::Counter` implements `Drop`. Aeneas can not translate the code that this drop runs. Use the option `-ignore-drop-code` to translate the drop as a no-op (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 39:4-39:5
+Compiler source: interp/InterpDrops.ml, line 46
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::drop_counter because of previous error
+Name pattern: 'drop_impl_errors::drop_counter'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 36:0-41:1
+Source: 'tests/src/drop-impl-errors.rs', lines 39:4-39:5
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not drop `_o` (of type `drop_impl_errors::Outer`): the type `drop_impl_errors::Counter` implements `Drop`. Aeneas can not translate the code that this drop runs. Use the option `-ignore-drop-code` to translate the drop as a no-op (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 55:4-55:5
+Compiler source: interp/InterpDrops.ml, line 46
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::drop_outer because of previous error
+Name pattern: 'drop_impl_errors::drop_outer'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 49:0-57:1
+Source: 'tests/src/drop-impl-errors.rs', lines 55:4-55:5
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not drop `_o` (of type `core::option::Option<drop_impl_errors::Counter>`): the type `drop_impl_errors::Counter` implements `Drop`. Aeneas can not translate the code that this drop runs. Use the option `-ignore-drop-code` to translate the drop as a no-op (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 64:4-64:5
+Compiler source: interp/InterpDrops.ml, line 46
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::drop_option because of previous error
+Name pattern: 'drop_impl_errors::drop_option'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 61:0-66:1
+Source: 'tests/src/drop-impl-errors.rs', lines 64:4-64:5
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not drop `v` (of type `alloc::vec::Vec<drop_impl_errors::Counter>`): the type `drop_impl_errors::Counter` implements `Drop`. Aeneas can not translate the code that this drop runs. Use the option `-ignore-drop-code` to translate the drop as a no-op (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 71:0-71:1
+Compiler source: interp/InterpDrops.ml, line 46
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::drop_vec because of previous error
+Name pattern: 'drop_impl_errors::drop_vec'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 69:0-71:1
+Source: 'tests/src/drop-impl-errors.rs', lines 71:0-71:1
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not instantiate a type parameter with `drop_impl_errors::Counter`: the type `drop_impl_errors::Counter` implements `Drop`. Aeneas translates the drops of values of generic types as no-ops, which is sound only if the type parameters are instantiated with types whose drop code has no effects. Use the option `-ignore-drop-code` to disable this check (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 77:4-77:26
+Compiler source: interp/InterpDrops.ml, line 62
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::consume_counter because of previous error
+Name pattern: 'drop_impl_errors::consume_counter'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 76:0-79:1
+Source: 'tests/src/drop-impl-errors.rs', lines 77:4-77:26
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not instantiate a type parameter with `drop_impl_errors::Counter`: the type `drop_impl_errors::Counter` implements `Drop`. Aeneas translates the drops of values of generic types as no-ops, which is sound only if the type parameters are instantiated with types whose drop code has no effects. Use the option `-ignore-drop-code` to disable this check (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 90:4-90:27
+Compiler source: interp/InterpDrops.ml, line 62
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::consume_default_method because of previous error
+Name pattern: 'drop_impl_errors::consume_default_method'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 89:0-92:1
+Source: 'tests/src/drop-impl-errors.rs', lines 90:4-90:27
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not drop `x` (of type `alloc::boxed::Box<(dyn core::ops::function::Fn<(), u32>)>`): the trait object type `(dyn core::ops::function::Fn<(), u32>)` may hide a type which implements `Drop`. Aeneas can not translate the code that this drop runs. Use the option `-ignore-drop-code` to translate the drop as a no-op (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-errors.rs', lines 97:0-97:1
+Compiler source: interp/InterpDrops.ml, line 46
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_errors::drop_dyn because of previous error
+Name pattern: 'drop_impl_errors::drop_dyn'
+Definition span: 'tests/src/drop-impl-errors.rs', lines 95:0-97:1
+Source: 'tests/src/drop-impl-errors.rs', lines 97:0-97:1
+Compiler source: interp/Interp.ml, line 684
+
+[[92mInfo[39m ] Total execution time: 0.249648 seconds

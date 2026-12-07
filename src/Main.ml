@@ -256,6 +256,11 @@ let () =
         Arg.Clear drop_as_no_op,
         "Evaluate the drops. By default we do not borrow-check them by \
          treating them as no-ops." );
+      ( "-ignore-drop-code",
+        Arg.Set ignore_drop_code,
+        " Translate the drops as no-ops even when they may run code with \
+         effects (for instance a user implementation of `Drop`). This is \
+         unsound if the drop code has effects." );
       ( "-diagnose-translation",
         Arg.Set diagnose_translation,
         " Measure the time it takes to translate every function and print the \
