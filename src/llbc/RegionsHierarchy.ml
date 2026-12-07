@@ -434,7 +434,8 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
   List.iter explore_ty_subst
     (sg.item_binder_value.output :: sg.item_binder_value.inputs);
 
-  (* We ignore the regions in the trait objects: check that this is sound *)
+  (* Reject signatures for which ignoring trait object regions would be
+     unsound. *)
   check_sig_dyn_regions span type_infos !g sg;
 
   (* Compute the ordered SCCs *)
