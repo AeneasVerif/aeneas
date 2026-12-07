@@ -55,7 +55,9 @@ let region_in_set ?(allow_erased = false) (r : region) (rset : region_set) :
   | RBody _ ->
       [%craise_opt_span] None
         "region_in_set shouldn't be called on body regions"
-  | RLub _ -> [%craise_opt_span] None "Unexpected Lub region"
+  | RIntersection _ ->
+      [%craise_opt_span] None "Intersection lifetimes are not supported yet"
+  | RLlo _ -> [%craise_opt_span] None "Unexpected Llo region"
   | RVar (Bound _) ->
       [%craise_opt_span] None
         "region_in_set shouldn't be called on bound regions"
@@ -93,7 +95,9 @@ let ty_regions (ty : ty) : RegionId.Set.t =
   let add_region (r : region) =
     match r with
     | RStatic -> ()
-    | RLub _ -> [%craise_opt_span] None "Unexpected Lub region"
+    | RIntersection _ ->
+        [%craise_opt_span] None "Intersection lifetimes are not supported yet"
+    | RLlo _ -> [%craise_opt_span] None "Unexpected Llo region"
     | RErased | RBody _ ->
         raise
           (Failure "ty_regions shouldn't be called on erased or body regions")
@@ -486,7 +490,9 @@ let raise_if_not_rty_visitor =
       match r with
       | RVar (Bound _) | RErased -> raise Found
       | RStatic | RVar (Free _) -> ()
-      | RLub ty -> self#visit_ty () ty
+      | RIntersection _ ->
+          [%craise_opt_span] None "Intersection lifetimes are not supported yet"
+      | RLlo ty -> self#visit_ty () ty
       | RBody _ -> [%craise_opt_span] None "unsupported: Body region"
 
     method! visit_TDynTrait env tr =
@@ -512,7 +518,9 @@ let raise_if_not_erased_ty_visitor =
       match r with
       | RStatic | RVar _ -> raise Found
       | RErased -> ()
-      | RLub ty -> self#visit_ty () ty
+      | RIntersection _ ->
+          [%craise_opt_span] None "Intersection lifetimes are not supported yet"
+      | RLlo ty -> self#visit_ty () ty
       | RBody _ -> [%craise_opt_span] None "unsupported: Body region"
   end
 
@@ -538,7 +546,7 @@ let ty_erase_regions ty =
     object
       inherit [_] map_ty
 
-      (* Preserve [RLub] wrappers in outlives predicates, erasing the regions
+      (* Preserve [RLlo] wrappers in outlives predicates, erasing the regions
          of their types as well. *)
       method! visit_RStatic _ = RErased
       method! visit_RVar _ _ = RErased
