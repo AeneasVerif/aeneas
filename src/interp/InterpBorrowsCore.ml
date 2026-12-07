@@ -2260,7 +2260,10 @@ let normalize_proj_ty (regions : region_set) (ty : rty) : rty =
             if RegionSet.mem r regions then RVar (Free (RegionId.of_int 0))
             else RErased
         | RVar (Bound _) | RErased -> r
-        | RLub ty -> RLub (self#visit_ty () ty)
+        | RLlo ty -> RLlo (self#visit_ty () ty)
+        | RIntersection _ ->
+            [%craise_opt_span] None
+              "Intersection lifetimes are not supported yet"
         | RBody _ -> [%craise_opt_span] None "unsupported: Body region"
     end
   in
