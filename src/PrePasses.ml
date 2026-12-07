@@ -2402,6 +2402,230 @@ let fix_anon_const_initializers (crate : crate) (f : fun_decl) : fun_decl =
     }
   else f
 
+(** Expand the drops of the values whose drop code calls [Drop::drop] into calls
+    to [Drop::drop].
+
+    Aeneas translates a drop as a no-op, which is unsound if the drop runs code
+    with effects (see {!DropsAnalysis}). We translate the drops which call user
+    implementations of [Drop] as calls to these implementations. For instance,
+    if [G] implements [Drop] and has no field with drop code:
+    {[
+      drop g
+    ]}
+    becomes:
+    {[
+      drop(g) with code {
+        tmp0 = &mut g;
+        tmp1 = <G as Drop>::drop(move tmp0);
+        storage_dead(tmp0);
+        storage_dead(tmp1);
+      }
+    ]}
+    If [H] has a field [g] of type [G], [drop(h)] becomes
+    [drop(h) with code { drop(h.g) with code { ... } }].
+
+    We store the code to run in the [on_unwind] block of the [Drop] statement:
+    Aeneas does not support unwinding and never evaluates these blocks
+    otherwise. The interpreter evaluates the code if the value was not moved out
+    (see [InterpStatements]). We leave the block empty when the drop runs no
+    code with effects, or when we can not expand it (for instance for
+    enumerations and the types of the standard library): the interpreter then
+    checks the drop with [InterpDrops.check_drop].
+
+    Remark: the new statements all have the id 0: this pass requires to refresh
+    the ids later. *)
+let expand_drops (crate : crate) (f : fun_decl) : fun_decl =
+  match f.body with
+  | StructuredBody body ->
+      let span = f.item_meta.span in
+      let fmt_env = Print.crate_to_fmt_env crate in
+      let dctx = DropsAnalysis.mk_ctx crate (Print.ty_to_string fmt_env) in
+      let new_locals = ref [] in
+      let _, gen =
+        LocalId.mk_stateful_generator_starting_at_id
+          (LocalId.of_int (List.length body.locals.locals))
+      in
+      let fresh_local (ty : ty) : place =
+        let local =
+          {
+            index = gen ();
+            local_ty = TypesUtils.ty_erase_regions ty;
+            name = None;
+            span;
+            is_mutable = true;
+            borrowck_constraints = [];
+            drop_flag_for = None;
+          }
+        in
+        new_locals := local :: !new_locals;
+        { kind = PlaceLocal local.index; ty = local.local_ty }
+      in
+      let mk_block (statements : statement list) : block =
+        { span; block_id = BlockId.zero; statements }
+      in
+      let mk_statement (kind : statement_kind) : statement =
+        { span; statement_id = StatementId.zero; kind; comments_before = [] }
+      in
+      (* The call to [Drop::drop]. The arguments are the generic arguments of
+         the type. *)
+      let mk_drop_call (p : place) (impl : trait_impl) (generics : generic_args)
+          : statement list option =
+        let fdecl =
+          match TraitMethodId.Map.bindings impl.methods with
+          | [ (_, fref) ] ->
+              FunDecls.find_opt fref.binder_value.id crate.fun_decls
+          | _ -> None
+        in
+        (* The implementation must be exactly as generic as the type (rustc
+           enforces this), and we do not support the trait clauses *)
+        let self_generics =
+          match impl.impl_trait.generics.types with
+          | TAdt { generics; _ } :: _ -> Some generics
+          | _ -> None
+        in
+        match (fdecl, self_generics) with
+        | Some fdecl, Some self_generics
+          when impl.generics.trait_clauses = []
+               && fdecl.generics.trait_clauses = []
+               && impl.generics.const_generics = []
+               && List.length fdecl.generics.types
+                  = List.length impl.generics.types
+               && List.length self_generics.regions
+                  = List.length impl.generics.regions
+               && List.length self_generics.types
+                  = List.length impl.generics.types
+               && List.for_all2
+                    (fun r (rp : region_param) -> r = RVar (Free rp.index))
+                    self_generics.regions impl.generics.regions
+               && List.for_all2
+                    (fun t (tp : type_param) -> t = TVar (Free tp.index))
+                    self_generics.types impl.generics.types ->
+            let num_method_regions =
+              List.length fdecl.generics.regions
+              - List.length impl.generics.regions
+            in
+            let fgenerics =
+              {
+                regions =
+                  generics.regions
+                  @ List.init num_method_regions (fun _ -> RErased);
+                types = generics.types;
+                const_generics = [];
+                trait_refs = [];
+              }
+            in
+            let ref_place = fresh_local (TRef (RErased, p.ty, RMut)) in
+            let unit_place = fresh_local mk_unit_ty in
+            let call =
+              {
+                func =
+                  FnOpRegular { kind = Fun fdecl.def_id; generics = fgenerics };
+                args = [ Move ref_place ];
+                safety = Inherit;
+              }
+            in
+            let local_id (p : place) =
+              match p.kind with
+              | PlaceLocal id -> id
+              | _ -> [%internal_error] span
+            in
+            Some
+              [
+                mk_statement
+                  (Assign (ref_place, RvRef (p, BMut, Constant mk_unit_const)));
+                mk_statement (Call (call, unit_place, mk_block []));
+                mk_statement (StorageDead (local_id ref_place));
+                mk_statement (StorageDead (local_id unit_place));
+              ]
+        | _ -> None
+      in
+      (* Compute the code to run on drop. Return [None] if we can not expand
+         the drop. *)
+      let rec expand (fn_ptr : fn_ptr) (depth : int) (p : place) :
+          statement list option =
+        if depth > DropsAnalysis.max_depth then None
+        else
+          match DropsAnalysis.ty_drop_code span dctx p.ty with
+          | None -> Some []
+          | Some _ -> (
+              let expand_fields (field_tys : ty list) : statement list option =
+                let field_drops =
+                  List.mapi
+                    (fun i field_ty ->
+                      let fp =
+                        {
+                          kind =
+                            PlaceProjection (p, Field (None, FieldId.of_int i));
+                          ty = field_ty;
+                        }
+                      in
+                      match expand fn_ptr (depth + 1) fp with
+                      | None -> None
+                      | Some [] -> Some []
+                      | Some code ->
+                          Some
+                            [
+                              mk_statement
+                                (Drop (fp, fn_ptr, Conditional, mk_block code));
+                            ])
+                    field_tys
+                in
+                if List.for_all Option.is_some field_drops then
+                  Some (List.concat_map Option.get field_drops)
+                else None
+              in
+              match p.ty with
+              | TAdt { id; builtin = None; generics } -> (
+                  match TypeDecls.find_opt id crate.type_decls with
+                  | Some ({ kind = Struct _; _ } as def) -> (
+                      let field_tys =
+                        List.concat_map snd
+                          (Substitute
+                           .type_decl_get_instantiated_variants_fields_types
+                             span def generics)
+                      in
+                      let call =
+                        match DropsAnalysis.find_drop_impl dctx id with
+                        | None -> Some []
+                        | Some impl -> mk_drop_call p impl generics
+                      in
+                      match (call, expand_fields field_tys) with
+                      | Some call, Some fields -> Some (call @ fields)
+                      | _ -> None)
+                  | _ -> None)
+              | TAdt { builtin = Some TTuple; generics; _ } ->
+                  expand_fields generics.types
+              | _ -> None)
+      in
+      let update_statement (st : statement) : statement list =
+        match st.kind with
+        | Drop (p, fn_ptr, kind, _) ->
+            let code = Option.value (expand fn_ptr 0 p) ~default:[] in
+            [
+              {
+                st with
+                kind =
+                  Drop (p, fn_ptr, kind, { (mk_block code) with span = st.span });
+              };
+            ]
+        | _ -> [ st ]
+      in
+      let body_body = map_statement update_statement body.body in
+      let body =
+        StructuredBody
+          {
+            body with
+            body = body_body;
+            locals =
+              {
+                body.locals with
+                locals = body.locals.locals @ List.rev !new_locals;
+              };
+          }
+      in
+      { f with body }
+  | _ -> f
+
 let apply_passes (crate : crate) : crate =
   (* Passes that apply to the whole crate *)
   let crate = update_array_default crate in
@@ -2413,6 +2637,7 @@ let apply_passes (crate : crate) : crate =
       ("fix_closure_signature_regions", fix_closure_signature_regions);
       ("fix_anon_const_initializers", fix_anon_const_initializers);
       ("erase_body_regions", erase_body_regions);
+      ("expand_drops", expand_drops);
       ("remove_unreachable", remove_unreachable);
       ("update_loop", update_loops);
       ("remove_useless_joins", remove_useless_joins);

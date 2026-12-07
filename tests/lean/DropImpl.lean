@@ -21,46 +21,128 @@ set_option maxRecDepth 2048
 namespace drop_impl
 
 /-- [drop_impl::Counter]
-    Source: 'tests/src/drop-impl.rs', lines 5:0-7:1
+    Source: 'tests/src/drop-impl.rs', lines 6:0-8:1
     Visibility: public -/
 structure Counter where
   v : Std.U32
 
 /-- [drop_impl::{impl core::ops::drop::Drop for drop_impl::Counter}::drop]:
-    Source: 'tests/src/drop-impl.rs', lines 10:4-12:5
+    Source: 'tests/src/drop-impl.rs', lines 11:4-13:5
     Visibility: public -/
 def Counter.Insts.CoreOpsDropDrop.drop (self : Counter) : Result Counter := do
   massert (self.v < 100#u32)
   ok self
 
 /-- Trait implementation: [drop_impl::{impl core::ops::drop::Drop for drop_impl::Counter}]
-    Source: 'tests/src/drop-impl.rs', lines 9:0-13:1 -/
+    Source: 'tests/src/drop-impl.rs', lines 10:0-14:1 -/
 @[reducible]
 def Counter.Insts.CoreOpsDropDrop : core.ops.drop.Drop Counter := {
   drop := Counter.Insts.CoreOpsDropDrop.drop
 }
 
+/-- [drop_impl::drop_counter]:
+    Source: 'tests/src/drop-impl.rs', lines 17:0-22:1
+    Visibility: public -/
+def drop_counter (v : Std.U32) : Result Std.U32 := do
+  let _ ← Counter.Insts.CoreOpsDropDrop.drop { v }
+  ok v
+
+/-- [drop_impl::Outer]
+    Source: 'tests/src/drop-impl.rs', lines 24:0-27:1
+    Visibility: public -/
+structure Outer where
+  counter : Counter
+  n : Std.U32
+
+/-- [drop_impl::drop_outer]:
+    Source: 'tests/src/drop-impl.rs', lines 30:0-38:1
+    Visibility: public -/
+def drop_outer (v : Std.U32) : Result Std.U32 := do
+  let _ ← Counter.Insts.CoreOpsDropDrop.drop { v }
+  ok v
+
+/-- [drop_impl::drop_tuple_with_counter]:
+    Source: 'tests/src/drop-impl.rs', lines 41:0-46:1
+    Visibility: public -/
+def drop_tuple_with_counter (v : Std.U32) : Result Std.U32 := do
+  let _ ← Counter.Insts.CoreOpsDropDrop.drop { v }
+  ok v
+
+/-- [drop_impl::reassign]:
+    Source: 'tests/src/drop-impl.rs', lines 49:0-51:1
+    Visibility: public -/
+def reassign (p : Counter) (v : Std.U32) : Result Counter := do
+  let _ ← Counter.Insts.CoreOpsDropDrop.drop p
+  ok { v }
+
 /-- [drop_impl::make_counter]:
-    Source: 'tests/src/drop-impl.rs', lines 16:0-20:1
+    Source: 'tests/src/drop-impl.rs', lines 54:0-58:1
     Visibility: public -/
 def make_counter (v : Std.U32) : Result Counter := do
   ok { v }
 
+/-- [drop_impl::drop_in_branch]:
+    Source: 'tests/src/drop-impl.rs', lines 62:0-70:1
+    Visibility: public -/
+def drop_in_branch (b : Bool) (v : Std.U32) : Result Std.U32 := do
+  if b
+  then let _ ← Counter.Insts.CoreOpsDropDrop.drop { v }
+       ok v
+  else let _ ← Counter.Insts.CoreOpsDropDrop.drop { v }
+       ok v
+
+/-- [drop_impl::Wrapper]
+    Source: 'tests/src/drop-impl.rs', lines 73:0-76:1
+    Visibility: public -/
+structure Wrapper (T : Type _) where
+  x : T
+  n : Std.U32
+
+/-- [drop_impl::{impl core::ops::drop::Drop for drop_impl::Wrapper<T>}::drop]:
+    Source: 'tests/src/drop-impl.rs', lines 79:4-81:5
+    Visibility: public -/
+def Wrapper.Insts.CoreOpsDropDrop.drop
+  {T : Type _} (self : Wrapper T) : Result (Wrapper T) := do
+  massert (self.n < 100#u32)
+  ok self
+
+/-- Trait implementation: [drop_impl::{impl core::ops::drop::Drop for drop_impl::Wrapper<T>}]
+    Source: 'tests/src/drop-impl.rs', lines 78:0-82:1 -/
+@[reducible]
+def Wrapper.Insts.CoreOpsDropDrop (T : Type _) : core.ops.drop.Drop (Wrapper T)
+  := {
+  drop := Wrapper.Insts.CoreOpsDropDrop.drop
+}
+
+/-- [drop_impl::drop_wrapper]:
+    Source: 'tests/src/drop-impl.rs', lines 84:0-86:1
+    Visibility: public -/
+def drop_wrapper {T : Type _} (w : Wrapper T) : Result Std.U32 := do
+  let _ ← Wrapper.Insts.CoreOpsDropDrop.drop w
+  ok 0#u32
+
+/-- [drop_impl::drop_wrapper_u32]:
+    Source: 'tests/src/drop-impl.rs', lines 88:0-93:1
+    Visibility: public -/
+def drop_wrapper_u32 (n : Std.U32) : Result Std.U32 := do
+  let _ ← Wrapper.Insts.CoreOpsDropDrop.drop { x := 0#u32, n }
+  ok n
+
 /-- [drop_impl::NoDrop]
-    Source: 'tests/src/drop-impl.rs', lines 22:0-25:1
+    Source: 'tests/src/drop-impl.rs', lines 95:0-98:1
     Visibility: public -/
 structure NoDrop where
   n : Std.U32
   v : alloc.vec.Vec Std.U32
 
 /-- [drop_impl::drop_no_drop]:
-    Source: 'tests/src/drop-impl.rs', lines 29:0-34:1
+    Source: 'tests/src/drop-impl.rs', lines 102:0-107:1
     Visibility: public -/
 def drop_no_drop (n : Std.U32) : Result Std.U32 := do
   ok n
 
 /-- [drop_impl::drop_tuple]:
-    Source: 'tests/src/drop-impl.rs', lines 36:0-38:1
+    Source: 'tests/src/drop-impl.rs', lines 109:0-111:1
     Visibility: public -/
 def drop_tuple
   (x : (Std.U32 × (Option (alloc.vec.Vec Std.U32)))) : Result Std.U32 := do
@@ -68,26 +150,26 @@ def drop_tuple
   ok i
 
 /-- [drop_impl::drop_generic]:
-    Source: 'tests/src/drop-impl.rs', lines 43:0-45:1
+    Source: 'tests/src/drop-impl.rs', lines 116:0-118:1
     Visibility: public -/
 def drop_generic {T : Type _} (_x : T) : Result Std.U32 := do
   ok 0#u32
 
 /-- [drop_impl::Pair]
-    Source: 'tests/src/drop-impl.rs', lines 47:0-50:1
+    Source: 'tests/src/drop-impl.rs', lines 120:0-123:1
     Visibility: public -/
 structure Pair (T : Type _) where
   x : T
   n : Std.U32
 
 /-- [drop_impl::drop_pair]:
-    Source: 'tests/src/drop-impl.rs', lines 52:0-54:1
+    Source: 'tests/src/drop-impl.rs', lines 125:0-127:1
     Visibility: public -/
 def drop_pair {T : Type _} (p : Pair T) : Result Std.U32 := do
   ok p.n
 
 /-- [drop_impl::call_drop_generic]:
-    Source: 'tests/src/drop-impl.rs', lines 56:0-58:1
+    Source: 'tests/src/drop-impl.rs', lines 129:0-131:1
     Visibility: public -/
 def call_drop_generic (v : alloc.vec.Vec Std.U32) : Result Std.U32 := do
   let i ← drop_generic 1#u32

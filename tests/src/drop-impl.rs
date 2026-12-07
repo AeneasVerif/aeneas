@@ -1,5 +1,6 @@
 //@ [!lean] skip
-//! Drops that Aeneas translates as no-ops: they run no code with effects.
+//! Drops of values whose type implements `Drop`. Aeneas translates them as
+//! calls to `Drop::drop` (see issue #1410).
 
 /// The drop code panics if `v >= 100`.
 pub struct Counter {
@@ -12,11 +13,83 @@ impl Drop for Counter {
     }
 }
 
+/// Panics if `v >= 100`, when `_c` is dropped.
+pub fn drop_counter(v: u32) -> u32 {
+    {
+        let _c = Counter { v };
+    }
+    v
+}
+
+pub struct Outer {
+    counter: Counter,
+    n: u32,
+}
+
+/// Dropping `_o` drops its field `counter`.
+pub fn drop_outer(v: u32) -> u32 {
+    {
+        let _o = Outer {
+            counter: Counter { v },
+            n: 0,
+        };
+    }
+    v
+}
+
+/// Dropping `_t` drops its field `.1`.
+pub fn drop_tuple_with_counter(v: u32) -> u32 {
+    {
+        let _t = (0u32, Counter { v });
+    }
+    v
+}
+
+/// The assignment drops the old value of `*p`.
+pub fn reassign(p: &mut Counter, v: u32) {
+    *p = Counter { v };
+}
+
 /// The counter is returned, not dropped.
 pub fn make_counter(v: u32) -> Counter {
     let c = Counter { v };
     let d = c;
     d
+}
+
+/// The counter is dropped at the end of the inner block if `b` is true, and
+/// at the end of the outer block otherwise.
+pub fn drop_in_branch(b: bool, v: u32) -> u32 {
+    {
+        let c = Counter { v };
+        if b {
+            let _d = c;
+        }
+    }
+    v
+}
+
+/// A generic implementation of `Drop`.
+pub struct Wrapper<T> {
+    x: T,
+    n: u32,
+}
+
+impl<T> Drop for Wrapper<T> {
+    fn drop(&mut self) {
+        assert!(self.n < 100);
+    }
+}
+
+pub fn drop_wrapper<T>(w: Wrapper<T>) -> u32 {
+    0
+}
+
+pub fn drop_wrapper_u32(n: u32) -> u32 {
+    {
+        let _w = Wrapper { x: 0u32, n };
+    }
+    n
 }
 
 pub struct NoDrop {

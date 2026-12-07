@@ -11,11 +11,6 @@ open Primitives
     Visibility: public *)
 assume val core_panicking_panic : str -> result never
 
-(** [core::panicking::panic_in_cleanup]:
-    Source: '/rustc/library/core/src/panicking.rs', lines 367:0-367:26
-    Name pattern: [core::panicking::panic_in_cleanup] *)
-assume val core_panicking_panic_in_cleanup : result never
-
 (** [core::panicking::panic_default_msg]:
     Source: '/rustc/library/core/src/panicking.rs', lines 467:0-467:37
     Name pattern: [core::panicking::panic_default_msg]

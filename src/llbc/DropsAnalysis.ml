@@ -3,8 +3,9 @@
     Aeneas translates a [drop] as a no-op. This is sound only if the drop runs
     no code with effects: the [Drop::drop] method of a user type can update the
     values it can reach through borrows, panic or loop forever. We use the
-    analysis below to detect the drops which may run such code, and reject them
-    (see [InterpDrops]).
+    analysis below to detect the drops which may run such code. We translate
+    some of them as calls to [Drop::drop] (see [PrePasses.expand_drops]), and
+    reject the others (see [InterpDrops]).
 
     In generic code, we assume that the type parameters are instantiated with
     types whose drop code has no effects, so that dropping a value of type [T]

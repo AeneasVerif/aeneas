@@ -3,25 +3,6 @@
 //! Drops that Aeneas rejects: they run code that Aeneas can not translate.
 //! Translating them as no-ops would be unsound (see issue #1410).
 
-pub struct Guard<'a> {
-    r: &'a mut u32,
-}
-
-impl<'a> Drop for Guard<'a> {
-    fn drop(&mut self) {
-        *self.r += 1;
-    }
-}
-
-/// The drop of `_g` increments `*x`: this returns the old value plus one.
-pub fn drop_guard(x: &mut u32) -> u32 {
-    {
-        let _g = Guard { r: x };
-    }
-    *x
-}
-
-/// The drop code panics if `v >= 100`.
 pub struct Counter {
     v: u32,
 }
@@ -30,30 +11,6 @@ impl Drop for Counter {
     fn drop(&mut self) {
         assert!(self.v < 100);
     }
-}
-
-/// Panics if `v >= 100`, when `_c` is dropped.
-pub fn drop_counter(v: u32) -> u32 {
-    {
-        let _c = Counter { v };
-    }
-    v
-}
-
-pub struct Outer {
-    counter: Counter,
-    n: u32,
-}
-
-/// Dropping `_o` drops its field `counter`.
-pub fn drop_outer(v: u32) -> u32 {
-    {
-        let _o = Outer {
-            counter: Counter { v },
-            n: 0,
-        };
-    }
-    v
 }
 
 /// The drop of an enumeration whose variant has a field which implements
