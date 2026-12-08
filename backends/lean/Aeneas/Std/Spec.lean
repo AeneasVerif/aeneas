@@ -15,6 +15,13 @@ structure LiftingInfo where
   from_statement : Name
   conversion_thm : Name
   conversion_thm_inferred_args : Nat
+  /-- The function which the conversion theorem applies to the program, if any.
+
+  A conversion theorem may change the program: `Choice.spec_of_result` turns a specification of
+  `r : Result α` into a specification of `Result.toChoice r`, a computation which also makes
+  choices. `step` then finds the theorems about `r` when the program is `Result.toChoice r`:
+  it looks them up with the argument of the wrapper. -/
+  program_wrapper : Option Name := none
 
 /-- Type of a function that `step` uses to reshape the target before introducing
 the outputs.

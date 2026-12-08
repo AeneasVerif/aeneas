@@ -700,6 +700,19 @@ let extract_binop (span : Meta.span) (ctx : extraction_ctx)
     - application argument: [f (exp)]
     - match/if scrutinee: [if exp then _ else _]/[match exp | _ -> _] *)
 
+(** Extract the type of a computation which may make choices: the [Result] is
+    replaced with the interaction trees which also have the choice effect. *)
+let extract_choice_ty (span : Meta.span) (ctx : extraction_ctx)
+    (fmt : F.formatter) ~(inside : bool) (ty : ty) : unit =
+  match ty with
+  | TAdt (TBuiltin TResult, { types = [ ty ]; _ }) ->
+      if inside then F.pp_print_string fmt "(";
+      F.pp_print_string fmt choice_monad_name;
+      F.pp_print_space fmt ();
+      extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:true ty;
+      if inside then F.pp_print_string fmt ")"
+  | _ -> extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside ty
+
 let extract_texpr_errors (fmt : F.formatter) =
   match backend () with
   | FStar | Coq -> F.pp_print_string fmt "admit"
@@ -805,8 +818,10 @@ and extract_App (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
           F.pp_open_vbox fmt 2;
           (* Open parentheses *)
           if inside then F.pp_print_string fmt "(";
-          (* The loop operator *)
-          F.pp_print_string fmt "loop";
+          (* The loop operator: if the loop may make choices, it is not the
+             one of [Result] *)
+          let choice = List.exists (texpr_may_choose ctx) args in
+          F.pp_print_string fmt (if choice then choice_loop_name else "loop");
           (* The arguments *)
           List.iter
             (fun ve ->
@@ -2200,8 +2215,12 @@ let extract_fun_decl_gen (ctx : extraction_ctx) (fmt : F.formatter)
       if backend () = FStar then (
         F.pp_print_string fmt "Tot";
         F.pp_print_space fmt ()));
-    extract_ty def.item_meta.span ctx fmt TypeDeclId.TreeSet.empty
-      ~inside:has_decreases_clause def.signature.output;
+    if fun_may_choose ctx (def.def_id, def.loop_id) then
+      extract_choice_ty def.item_meta.span ctx fmt ~inside:has_decreases_clause
+        def.signature.output
+    else
+      extract_ty def.item_meta.span ctx fmt TypeDeclId.TreeSet.empty
+        ~inside:has_decreases_clause def.signature.output;
     (* Close the box for the return type *)
     F.pp_close_box fmt ();
     (* Print the decrease clause - rk.: a function with a decreases clause
@@ -2632,6 +2651,16 @@ let extract_global_decl_aux (ctx : extraction_ctx) (fmt : F.formatter)
   let span = body.item_meta.span in
   [%sanity_check] span body.is_global_decl_body;
   [%sanity_check] span (body.signature.inputs = []);
+  (* A global is evaluated at compile time: its initializer can not make
+     choices. If it does, a function was wrongly declared with [-choice-funs]
+     (the declaration below is a [Result], and would not be well-typed). *)
+  if fun_may_choose ctx (body.def_id, body.loop_id) then
+    [%save_error] span
+      ("The initializer of the global '"
+      ^ name_to_string ctx global.item_meta.name
+      ^ "' may make choices: this is not supported. A global is evaluated at \
+         compile time and can not draw random bytes: check the functions \
+         declared with the option -choice-funs.");
   (* Open the binders - it is easier to only manipulate variables which have unique ids *)
   let _, fresh_fvar_id = FVarId.fresh_stateful_generator () in
   let body =
@@ -3071,7 +3100,11 @@ let extract_trait_decl_method_items_aux (ctx : extraction_ctx)
     F.pp_print_space fmt ();
     let ({ inputs; output; _ } : fun_sig) = signature in
     extract_fun_input_parameters_types span ctx fmt inputs;
-    extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:false output
+    (* If the method may make choices (in one of the instances of the trait),
+       its type has the choice effect *)
+    if trait_method_may_choose ctx decl.def_id method_id then
+      extract_choice_ty span ctx fmt ~inside:false output
+    else extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:false output
   in
   extract_trait_decl_item ctx fmt fun_name ty
 
@@ -3718,6 +3751,15 @@ let extract_unit_test_if_marked (ctx : extraction_ctx) (fmt : F.formatter)
       def.item_meta.attr_info.attributes
   in
   if not has_test_attr then ()
+  else if fun_may_choose ctx (def.def_id, def.loop_id) then
+    (* The function may make choices (it draws random bytes, for instance):
+       it is not a [Result], and its result depends on the choices. There is
+       nothing we can evaluate. *)
+    [%warn_opt_span] (Some def.item_meta.span)
+      ("The function '" ^ def.name
+     ^ "' is marked as a test (#[verify::test]) but it may make choices (it \
+        draws random bytes, for instance): its result depends on the choices, \
+        so we do not generate a unit test for it.")
   else
     (* Check if this is a unit function *)
     let sg = def.signature in

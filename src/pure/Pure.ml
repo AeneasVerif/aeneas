@@ -220,6 +220,11 @@ type builtin_fun_info = {
   has_default : bool;
       (** If this is a trait method: does this method have a default
           implementation? If yes, we might want to register it as well. *)
+  choice : bool;
+      (** [true] if the function may make choices: its model does not return a
+          [Result], which is deterministic, but an interaction tree which also
+          has the choice effect (see [Aeneas/Std/Random.lean]). The functions
+          which call it may then make choices too. *)
 }
 [@@deriving show]
 

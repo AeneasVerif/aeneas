@@ -45,12 +45,145 @@ let builtin_globals () : Pure.builtin_global_info list =
      ]
     @ mk_lean_only lean_builtin_consts)
 
+(** A crate may depend on several versions of a third-party crate. Charon then
+    disambiguates the name of this crate: if a crate depends on [rand_core] 0.9
+    and 0.10, the items of one of them are named [rand_core#1::...]. Which one
+    depends on the crate we extract.
+
+    The patterns of the builtin definitions do not mention this disambiguator.
+    So that a model applies whichever copy of the crate it is, we register every
+    pattern about a third-party crate for the first disambiguators too. The
+    disambiguator is set on all the occurrences of the crate in the pattern (a
+    pattern like [rand_core::{rand_core::RngCore<rand_core::UnwrapErr<@R>>}] is
+    about a single crate).
+
+    Remark: a model is then used for all the versions of the crate. If a version
+    has an item with the same name and a different signature, the generated code
+    does not type-check. *)
+let max_crate_disambiguator = 3
+
+let rec pattern_set_crate_disambiguator (crate : string) (d : int) (p : pattern)
+    : pattern =
+  let map_elem (e : pattern_elem) : pattern_elem =
+    match e with
+    | PIdent (id, d', g) ->
+        PIdent (id, d', generic_args_set_crate_disambiguator crate d g)
+    | PImpl e -> PImpl (expr_set_crate_disambiguator crate d e)
+    | PWild -> PWild
+  in
+  match List.map map_elem p with
+  | PIdent (id, 0, g) :: p when id = crate -> PIdent (id, d, g) :: p
+  | p -> p
+
+and expr_set_crate_disambiguator (crate : string) (d : int) (e : expr) : expr =
+  let fe = expr_set_crate_disambiguator crate d in
+  match e with
+  | EComp p -> EComp (pattern_set_crate_disambiguator crate d p)
+  | EPrimAdt (adt, g) ->
+      EPrimAdt (adt, generic_args_set_crate_disambiguator crate d g)
+  | ERef (r, e, k) -> ERef (r, fe e, k)
+  | EArrow (inputs, output) -> EArrow (List.map fe inputs, Option.map fe output)
+  | ERawPtr (m, e) -> ERawPtr (m, fe e)
+  | EVar _ | ENever -> e
+
+and generic_args_set_crate_disambiguator (crate : string) (d : int)
+    (g : generic_args) : generic_args =
+  List.map
+    (fun (a : generic_arg) ->
+      match a with
+      | GExpr e -> GExpr (expr_set_crate_disambiguator crate d e)
+      | GValue _ | GRegion _ -> a)
+    g
+
+(** See {!max_crate_disambiguator} *)
+let expand_crate_disambiguators (ls : (pattern * 'a) list) : (pattern * 'a) list
+    =
+  List.concat_map
+    (fun ((pat, info) : pattern * 'a) ->
+      match pat with
+      | PIdent (crate, 0, _) :: _ :: _
+        when not (List.mem crate [ "core"; "alloc"; "std" ]) ->
+          (pat, info)
+          :: List.init max_crate_disambiguator (fun d ->
+                 (pattern_set_crate_disambiguator crate (d + 1) pat, info))
+      | _ -> [ (pat, info) ])
+    ls
+
+(** The versions of the third-party crates for which the models were written:
+    for every crate, the prefixes of the versions which the models describe.
+
+    The name of an item does not mention the version of its crate (see
+    {!max_crate_disambiguator}), so a model is used for all the versions of the
+    crate: see {!check_builtin_crate_version}. *)
+let builtin_crate_versions : (string * string list) list =
+  [ ("rand_core", [ "0.9." ]) ]
+
+(** The version of a crate, read from the path of one of its source files: in
+    the registry of Cargo, the sources of the version 0.9.5 of [rand_core] are
+    in a directory named [rand_core-0.9.5].
+
+    We return [None] if the path is not of this form (the crate is a git or a
+    path dependency, the sources are vendored in a directory without version,
+    etc.). *)
+let crate_version_of_path (crate : string) (path : string) : string option =
+  let names =
+    [ crate; String.map (fun c -> if c = '_' then '-' else c) crate ]
+  in
+  List.find_map
+    (fun dir ->
+      List.find_map
+        (fun name ->
+          let prefix = name ^ "-" in
+          let n = String.length prefix in
+          if
+            String.length dir > n
+            && String.starts_with ~prefix dir
+            && dir.[n] >= '0'
+            && dir.[n] <= '9'
+          then Some (String.sub dir n (String.length dir - n))
+          else None)
+        names)
+    (String.split_on_char '/' path)
+
+(** Check that an item which has a model comes from a version of its crate which
+    the model describes.
+
+    If it does not we return the name of the crate, its version, and the
+    versions which the models describe. The model may still be the right one
+    (the item may be the same in the two versions), but it may also be wrong: we
+    can not tell, so the user has to check.
+
+    This is a heuristic: we read the version from the path of the source file,
+    and we do not complain if we do not find it there. *)
+let check_builtin_crate_version (item_meta : Types.item_meta) :
+    (string * string * string list) option =
+  match item_meta.name with
+  | PeIdent (crate, _) :: _ -> begin
+      match List.assoc_opt crate builtin_crate_versions with
+      | None -> None
+      | Some supported -> (
+          let path =
+            match item_meta.span.data.file.name with
+            | Virtual path | Local path -> Some path
+            | NotReal _ -> None
+          in
+          match Option.bind path (crate_version_of_path crate) with
+          | Some version
+            when not
+                   (List.exists
+                      (fun prefix -> String.starts_with ~prefix version)
+                      supported) -> Some (crate, version, supported)
+          | _ -> None)
+    end
+  | _ -> None
+
 let mk_builtin_globals_map () : Pure.builtin_global_info NameMatcherMap.t =
   NameMatcherMap.of_list
-    (List.map
-       (fun (info : Pure.builtin_global_info) ->
-         (parse_pattern info.rust_name, info))
-       (builtin_globals ()))
+    (expand_crate_disambiguators
+       (List.map
+          (fun (info : Pure.builtin_global_info) ->
+            (parse_pattern info.rust_name, info))
+          (builtin_globals ())))
 
 let builtin_globals_map = mk_memoized mk_builtin_globals_map
 
@@ -174,9 +307,10 @@ let builtin_types () : Pure.builtin_type_info list =
 
 let mk_builtin_types_map () =
   NameMatcherMap.of_list
-    (List.map
-       (fun (info : Pure.builtin_type_info) -> (info.rust_name, info))
-       (builtin_types ()))
+    (expand_crate_disambiguators
+       (List.map
+          (fun (info : Pure.builtin_type_info) -> (info.rust_name, info))
+          (builtin_types ())))
 
 let builtin_types_map = mk_memoized mk_builtin_types_map
 
@@ -255,6 +389,7 @@ let builtin_trait_decls_info () =
                 stateful = false;
                 lift = true;
                 has_default;
+                choice = false;
               }
             in
 
@@ -273,6 +408,7 @@ let builtin_trait_decls_info () =
                    stateful = false;
                    lift = true;
                    has_default = false;
+                   choice = false;
                  }
                   : Pure.builtin_fun_info) ))
             methods
@@ -325,9 +461,10 @@ let builtin_trait_decls_info () =
 
 let mk_builtin_trait_decls_map () =
   NameMatcherMap.of_list
-    (List.map
-       (fun (info : Pure.builtin_trait_decl_info) -> (info.rust_name, info))
-       (builtin_trait_decls_info ()))
+    (expand_crate_disambiguators
+       (List.map
+          (fun (info : Pure.builtin_trait_decl_info) -> (info.rust_name, info))
+          (builtin_trait_decls_info ())))
 
 let builtin_trait_decls_map = mk_memoized mk_builtin_trait_decls_map
 
@@ -494,7 +631,10 @@ let builtin_trait_impls_info () : (pattern * Pure.builtin_trait_impl_info) list
       all_int_names
 
 let mk_builtin_trait_impls_map () =
-  let m = NameMatcherMap.of_list (builtin_trait_impls_info ()) in
+  let m =
+    NameMatcherMap.of_list
+      (expand_crate_disambiguators (builtin_trait_impls_info ()))
+  in
   [%ltrace NameMatcherMap.to_string (fun _ -> "...") m];
   m
 
@@ -535,6 +675,7 @@ let mk_builtin_funs () : (pattern * Pure.builtin_fun_info) list =
         stateful;
         lift;
         has_default = false;
+        choice = false;
       }
     in
     (rust_name, f)
@@ -929,7 +1070,8 @@ let mk_builtin_funs_map () =
   [%ldebug "Builting the builtin funs map"];
   let m =
     name_matcher_map_of_list
-      (List.map (fun (name, info) -> (name, info)) (builtin_funs ()))
+      (expand_crate_disambiguators
+         (List.map (fun (name, info) -> (name, info)) (builtin_funs ())))
   in
   [%ltrace NameMatcherMap.to_string (fun _ -> "...") m];
   m
@@ -948,6 +1090,7 @@ let mk_builtin_fun_effects () : (pattern * effect_info) list =
 
 let mk_builtin_fun_effects_map () =
   [%ldebug "Builting the builtin funs effects map"];
-  name_matcher_map_of_list (if_backend mk_builtin_fun_effects [])
+  name_matcher_map_of_list
+    (expand_crate_disambiguators (if_backend mk_builtin_fun_effects []))
 
 let builtin_fun_effects_map = mk_memoized mk_builtin_fun_effects_map

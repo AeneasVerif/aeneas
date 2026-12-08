@@ -620,7 +620,35 @@ type extraction_ctx = {
       (** Set to true if at some point we extract a definition which is opaque,
           meaning we generate an axiom. If yes, and in case the user does not
           use the option [-split-files] we suggest it to the user. *)
+  choice : PureChoice.t;
+      (** The functions and the trait methods which may make choices (see
+          {!PureChoice}).
+
+          Such a function does not return a [Result], which is deterministic,
+          but an interaction tree which also has the choice effect (Lean backend
+          only). *)
 }
+
+(** The type constructor of the computations which may fail and make choices
+    (see [Aeneas/Std/Random.lean]) *)
+let choice_monad_name = "ITree (RustEffect ⊕ₑ ChoiceEffect)"
+
+(** The loop operator for the computations which may make choices *)
+let choice_loop_name = "Choice.loop"
+
+(** Does a method of a trait declaration make choices? *)
+let trait_method_may_choose (ctx : extraction_ctx)
+    (trait_decl_id : Pure.TraitDeclId.id) (method_id : Pure.trait_method_id) :
+    bool =
+  PureChoice.trait_method_may_choose ctx.choice trait_decl_id method_id
+
+(** Does a function (or a loop, or the body of a loop) make choices? *)
+let fun_may_choose (ctx : extraction_ctx) (id : PureUtils.fun_loop_id) : bool =
+  PureChoice.fun_may_choose ctx.choice id
+
+(** Does an expression (transitively) call a function which may make choices? *)
+let texpr_may_choose (ctx : extraction_ctx) (e : Pure.texpr) : bool =
+  PureChoice.texpr_may_choose ctx.choice e
 
 let extraction_ctx_to_fmt_env (ctx : extraction_ctx) : PrintPure.fmt_env =
   TranslateCore.trans_ctx_to_pure_fmt_env ctx.trans_ctx
@@ -1103,7 +1131,12 @@ let keywords () =
           "BuiltinFn";
           "BuiltinFnMut";
           "BuiltinFnOnce";
+          (* The type of the computations which may make choices: see
+             [choice_monad_name] *)
+          "ChoiceEffect";
+          "ITree";
           "Pi";
+          "RustEffect";
           "Std.Array.empty";
           "opaque_defs";
           "toStr";

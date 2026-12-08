@@ -247,6 +247,13 @@ let test_unit_functions = ref false
     The body of such clauses/proofs must be defined by the user. *)
 let extract_decreases_clauses = ref false
 
+(** Patterns for the names of the opaque functions, and of the methods of the
+    traits declared in the crate, which may make choices (they draw random
+    bytes, for instance): see [PureChoice]. We can not infer this from the body
+    of an opaque function, nor from the implementations of a trait which are in
+    other crates, so the user has to declare it. *)
+let choice_funs : string list ref = ref []
+
 (** In order to help the user, we can generate "template" decrease clauses/
     termination measures (i.e., definitions with proper signatures but dummy
     bodies) in a dedicated file.

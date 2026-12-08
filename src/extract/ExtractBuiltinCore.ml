@@ -81,7 +81,7 @@ let mk_struct_constructor (type_name : string) : string =
 
 let mk_fun ?(keep_params : bool list option = None)
     ?(keep_trait_clauses : bool list option = None) ?(can_fail = true)
-    ?(stateful = false) ?(lift = true) ?(has_default = false)
+    ?(stateful = false) ?(lift = true) ?(has_default = false) ?(choice = false)
     (rust_name : string) (extract_name : string) :
     pattern * Pure.builtin_fun_info =
   [%ldebug "About to parse pattern: " ^ rust_name];
@@ -99,6 +99,7 @@ let mk_fun ?(keep_params : bool list option = None)
       stateful;
       lift;
       has_default;
+      choice;
     }
   in
   (rust_name, f)
@@ -155,11 +156,13 @@ let mk_trait_decl ?(parent_clauses : string list = [])
     ?(consts : (string * string) list = [])
     ?(types : (string * string) list = [])
     ?(methods : (string * string) list = [])
-    ?(default_methods : string list = []) (rust_name : string)
-    (extract_name : string) : Pure.builtin_trait_decl_info =
+    ?(default_methods : string list = []) ?(choice_methods : string list = [])
+    (rust_name : string) (extract_name : string) : Pure.builtin_trait_decl_info
+    =
   let rust_name = parse_pattern rust_name in
   let constructor = mk_lean_struct_constructor extract_name in
   let default_methods = Collections.StringSet.of_list default_methods in
+  let choice_methods = Collections.StringSet.of_list choice_methods in
   let methods =
     List.map
       (fun (rname, lname) ->
@@ -172,6 +175,7 @@ let mk_trait_decl ?(parent_clauses : string list = [])
              stateful = false;
              lift = true;
              has_default = Collections.StringSet.mem lname default_methods;
+             choice = Collections.StringSet.mem lname choice_methods;
            }
             : Pure.builtin_fun_info) ))
       methods

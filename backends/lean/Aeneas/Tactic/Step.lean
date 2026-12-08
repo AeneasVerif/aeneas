@@ -1,4 +1,5 @@
 module
+public import Aeneas.Tactic.Step.Choice
 public import Aeneas.Tactic.Step.InferPost
 public import Aeneas.Tactic.Step.Step
 public import Aeneas.Tactic.Step.StepArraySpec

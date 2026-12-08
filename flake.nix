@@ -221,6 +221,13 @@
         # Make sure we don't need to recompile the package whenever we make
         # unnecessary changes - we list the exact files and folders the package
         # depends upon.
+        # The dependencies of the test crates which have some (the sandbox has
+        # no network access): the crates listed in their `Cargo.lock`, laid
+        # out like a directory of vendored sources.
+        tests-cargo-vendor = pkgs.rustPlatform.importCargoLock {
+          lockFile = ./tests/src/random_draws/Cargo.lock;
+        };
+
         aeneas-tests = pkgs.stdenv.mkDerivation {
           name = "aeneas_tests";
           src = pkgs.lib.cleanSourceWith {
@@ -241,6 +248,24 @@
             # In Nix, the Rust toolchain is already nightly — no need for +nightly
             export RUSTC_CMD=rustc
             export CARGO_CMD=cargo
+
+            # Make cargo use the vendored dependencies. We put them where cargo
+            # unpacks the crates of crates.io: Charon replaces the prefix
+            # `$CARGO_HOME` of the paths with `/cargo`, so the source locations
+            # in the generated files are the same as outside of Nix.
+            export CARGO_HOME=$(mktemp -d)
+            vendor_dir=$CARGO_HOME/registry/src/index.crates.io-1949cf8c6b5b557f
+            mkdir -p $CARGO_HOME/registry/src
+            cp -rL ${tests-cargo-vendor} $vendor_dir
+            chmod -R u+w $vendor_dir
+            cat > $CARGO_HOME/config.toml <<EOF
+            [source.crates-io]
+            replace-with = "vendored-sources"
+            [source.vendored-sources]
+            directory = "$vendor_dir"
+            [net]
+            offline = true
+            EOF
 
             # Copy the tests
             cp -r tests tests-copy

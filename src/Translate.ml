@@ -594,7 +594,7 @@ let translate_crate_to_pure (crate : crate) (marked_ids : marked_ids) :
   (* Apply the micro-passes *)
   let pure_translations =
     Micro.apply_passes_to_pure_fun_translations crate trans_ctx type_decls
-      trait_impls pure_translations
+      trait_decls trait_impls pure_translations
   in
 
   (* Return *)
@@ -1555,7 +1555,104 @@ let extract_translated_crate (filename : string) (dest_dir : string)
       trait_impls_filter_type_args_map = Pure.TraitImplId.TreeMap.empty;
       trait_impls_filter_trait_clauses_map = Pure.TraitImplId.TreeMap.empty;
       extracted_opaque;
+      choice = PureChoice.empty;
     }
+  in
+  (* Compute the functions and the trait methods which may make choices *)
+  let ctx =
+    if Config.backend () = Lean then (
+      let decls =
+        List.concat_map
+          (fun (f : TranslateCore.fun_and_loops) -> (f.f :: f.loops) @ f.bodies)
+          (LlbcAst.FunDeclId.Map.values ctx.trans_funs)
+      in
+      let choice, ill_typed =
+        PureChoice.compute ~crate
+          ~trait_decls:(Pure.TraitDeclId.Map.values ctx.trans_trait_decls)
+          ~trait_impls:(Pure.TraitImplId.Map.values ctx.trans_trait_impls)
+          decls
+      in
+      List.iter
+        (fun pat ->
+          [%warn_opt_span] None
+            ("Option -choice-funs: the pattern '" ^ pat
+           ^ "' is ignored: it matches no opaque function and no method of a \
+              trait declared in the crate (we infer whether a function which \
+              has a body may make choices)."))
+        (let _, _, ignored =
+           PureChoice.declared crate
+             (Pure.TraitDeclId.Map.values ctx.trans_trait_decls)
+             decls
+         in
+         ignored);
+      List.iter
+        (fun ((impl : Pure.trait_impl), name) ->
+          [%save_error_opt_span] (Some impl.item_meta.span)
+            ("The method '" ^ name ^ "' of the trait implementation '"
+           ^ impl.name
+           ^ "' may make choices (it draws random bytes, for instance), but \
+              the model of this builtin trait does not allow it. This is not \
+              supported: a closure, or a function used as a callback, can not \
+              make choices (it implements the builtin traits Fn, FnMut or \
+              FnOnce), and neither can an implementation of another builtin \
+              trait whose methods return a 'Result' (Iterator, for instance). \
+              The generated code is not well-typed."))
+        ill_typed;
+      { ctx with choice })
+    else ctx
+  in
+  (* Check that the models of the third-party crates are used for the versions
+     of these crates which they describe *)
+  let () =
+    let items =
+      List.filter_map
+        (fun (d : Pure.type_decl) ->
+          if d.builtin_info <> None then Some (d.item_meta, d.name) else None)
+        (Pure.TypeDeclId.Map.values ctx.trans_types)
+      @ List.filter_map
+          (fun (f : TranslateCore.fun_and_loops) ->
+            if f.f.builtin_info <> None then Some (f.f.item_meta, f.f.name)
+            else None)
+          (LlbcAst.FunDeclId.Map.values ctx.trans_funs)
+      @ List.filter_map
+          (fun (d : Pure.global_decl) ->
+            if d.builtin_info <> None then Some (d.item_meta, d.name) else None)
+          (Pure.GlobalDeclId.Map.values ctx.trans_globals)
+      @ List.filter_map
+          (fun (d : Pure.trait_decl) ->
+            if d.builtin_info <> None then Some (d.item_meta, d.name) else None)
+          (Pure.TraitDeclId.Map.values ctx.trans_trait_decls)
+      @ List.filter_map
+          (fun (d : Pure.trait_impl) ->
+            if d.builtin_info <> None then Some (d.item_meta, d.name) else None)
+          (Pure.TraitImplId.Map.values ctx.trans_trait_impls)
+    in
+    let mismatches =
+      List.filter_map
+        (fun (item_meta, name) ->
+          Option.map
+            (fun m -> (m, name))
+            (ExtractBuiltin.check_builtin_crate_version item_meta))
+        items
+    in
+    (* One warning for each version of a crate *)
+    let versions = List.sort_uniq Stdlib.compare (List.map fst mismatches) in
+    List.iter
+      (fun ((crate, version, supported) as m) ->
+        let names =
+          List.sort_uniq Stdlib.compare
+            (List.filter_map
+               (fun (m', name) -> if m' = m then Some name else None)
+               mismatches)
+        in
+        [%warn_opt_span] None
+          ("The crate '" ^ crate ^ "' has version " ^ version
+         ^ ", but its models were written for the versions "
+          ^ String.concat ", " (List.map (fun v -> v ^ "*") supported)
+          ^ ": the models of the following items may be wrong ("
+          ^ string_of_int (List.length names)
+          ^ " items): " ^ String.concat ", " names))
+      versions
   in
   (* Initialize EmitJson. *)
   EmitJson.init_if_enabled ~dest_dir;
