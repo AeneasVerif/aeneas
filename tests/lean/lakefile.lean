@@ -61,6 +61,11 @@ package «tests» {}
 @[default_target] lean_lib Issue134LoopSharedBorrows
 @[default_target] lean_lib Issue1436LoopGenerics
 @[default_target] lean_lib Issue1436LoopGenericsRec
+@[default_target] lean_lib Issue1458NamespaceShadowing
+@[default_target] lean_lib Issue1458SplitFiles
+@[default_target] lean_lib Issue1458SplitFilesNs
+@[default_target] lean_lib Issue1458SplitFilesNsTemplate
+@[default_target] lean_lib Issue1458SplitFilesTemplate
 @[default_target] lean_lib Issue194RecursiveStructProjector
 @[default_target] lean_lib Issue270LoopList
 @[default_target] lean_lib Issue440TypeError
