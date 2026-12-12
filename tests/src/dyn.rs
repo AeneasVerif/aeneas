@@ -45,6 +45,17 @@ fn mk_into<U, V, T: Into<V> + 'static, W: Into<V> + 'static>(
     }
 }
 
+// The trait object is below a mutable borrow which has its lifetime: the backward function gives
+// it back.
+fn touch_dyn(_d: &mut dyn Trait, _x: &mut u32) {}
+
+// The lifetime of the trait object is not the lifetime of `_x`: `_x` can not go in the trait
+// object.
+fn touch_box<'a>(_b: &mut Box<dyn Trait + 'a>, _x: &mut u32) {}
+
+// The trait object is below a shared borrow.
+fn read_box<'a>(_b: &Box<dyn Trait + 'a>, _x: &'a mut u32) {}
+
 trait Trivial {}
 
 fn dyn_closure(_: impl Trivial) {

@@ -162,6 +162,110 @@ let sig_static_interacts_with_other_regions (span : Meta.span option)
   in
   List.exists check (sg.item_binder_value.output :: sg.item_binder_value.inputs)
 
+(** Check that the trait objects in a signature can not hide a mutable borrow
+    which has no backward value.
+
+    We ignore the regions in trait objects (see
+    {!Config.type_analysis_ignore_dyn}): the borrows which a trait object owns
+    are not given back. This is wrong if a function can move a mutable borrow
+    from its inputs into a trait object, for instance:
+    {[
+      fn put<'s, 'a>(slot: &'s mut Box<dyn Tr + 'a>, x: &'a mut u32)
+    ]}
+    The backward function of ['a] gives back the value of [x] at the call, while
+    the caller can still change this value through [slot].
+
+    For every region ['r] in a trait object, the regions which a borrow in this
+    object can have are the regions which outlive ['r]. We raise an error if an
+    input of the signature has a mutable borrow for such a region, with two
+    exceptions:
+    - the trait object is below a shared borrow, which freezes it;
+    - the trait object is below a mutable borrow whose region is in the group of
+      ['r] (for instance [&'a mut (dyn Tr + 'a)], that is [&mut dyn Tr]): the
+      backward function of this group gives the trait object back.
+
+    [g] is the graph of the outlives relation: there is an edge from ['long] to
+    ['short] if ['long : 'short]. *)
+let check_sig_dyn_regions (span : Meta.span option)
+    (type_infos : TypesAnalysis.type_infos) (g : RegionSet.t RegionMap.t)
+    (sg : bound_fun_sig) : unit =
+  (* Does [long] outlive [short]? *)
+  let outlives ~(long : region) ~(short : region) : bool =
+    let visited = ref RegionSet.empty in
+    let rec reach (r : region) : bool =
+      r = short
+      || (not (RegionSet.mem r !visited))
+         && begin
+              visited := RegionSet.add r !visited;
+              match RegionMap.find_opt r g with
+              | None -> false
+              | Some nexts -> RegionSet.exists reach nexts
+            end
+    in
+    reach long
+  in
+  let same_group (r0 : region) (r1 : region) : bool =
+    outlives ~long:r0 ~short:r1 && outlives ~long:r1 ~short:r0
+  in
+  (* The regions which appear in a trait object *)
+  let dyn_regions (pred : dyn_predicate) : RegionSet.t =
+    let regions = ref RegionSet.empty in
+    let visitor =
+      object
+        inherit [_] iter_ty
+
+        method! visit_region _ r =
+          match r with
+          | RStatic | RVar (Free _) -> regions := RegionSet.add r !regions
+          | _ -> ()
+      end
+    in
+    visitor#visit_dyn_predicate () pred;
+    !regions
+  in
+  (* The regions of the trait objects which no enclosing borrow protects.
+     The environment is the list of the regions of the enclosing mutable borrows,
+     or [None] if we are below a shared borrow. *)
+  let exposed = ref RegionSet.empty in
+  let visitor =
+    object
+      inherit [_] iter_ty as super
+
+      method! visit_TRef outer r ty rkind =
+        let outer =
+          match rkind with
+          | RShared -> None
+          | RMut -> Option.map (fun outer -> r :: outer) outer
+        in
+        super#visit_TRef outer r ty rkind
+
+      method! visit_TDynTrait outer pred =
+        match outer with
+        | None -> ()
+        | Some outer ->
+            RegionSet.iter
+              (fun r ->
+                if not (List.exists (same_group r) outer) then
+                  exposed := RegionSet.add r !exposed)
+              (dyn_regions pred)
+    end
+  in
+  let { inputs; output; _ } : fun_sig = sg.item_binder_value in
+  List.iter (visitor#visit_ty (Some [])) (output :: inputs);
+  RegionSet.iter
+    (fun r ->
+      let outlives_r long = outlives ~long ~short:r in
+      [%cassert_opt_span] span
+        (not
+           (List.exists
+              (ty_has_mut_borrow_for_region_in_pred type_infos outlives_r)
+              inputs))
+        "Unsupported: a trait object in this signature can hide a mutable \
+         borrow of an input. We support a trait object below a shared borrow, \
+         or below a mutable borrow with the lifetime of the trait object (for \
+         instance `&mut dyn Trait`).")
+    !exposed
+
 let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
     (type_infos : TypesAnalysis.type_infos) (sg : bound_fun_sig) : region_groups
     =
@@ -331,6 +435,10 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
   let explore_ty_subst ty = explore_ty [] ty in
   List.iter explore_ty_subst
     (sg.item_binder_value.output :: sg.item_binder_value.inputs);
+
+  (* Reject signatures for which ignoring trait object regions would be
+     unsound. *)
+  check_sig_dyn_regions span type_infos !g sg;
 
   (* Compute the ordered SCCs *)
   let module Scc = SCC.Make (RegionOrderedType) in
