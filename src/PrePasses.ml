@@ -278,6 +278,31 @@ let update_array_default (crate : crate) : crate =
       { merged_impl with impl_trait; generics = params }
     in
 
+    (* The names of the impl and of its method contain a copy of the
+       implemented trait: update it as well. *)
+    let update_name (name : name) : name =
+      List.map
+        (fun (e : path_elem) ->
+          match e with
+          | PeImpl (ImplElemTrait (id, _, is_negative))
+            when id = merged_impl.def_id ->
+              let header =
+                {
+                  binder_params = merged_impl.generics;
+                  binder_value = merged_impl.impl_trait;
+                }
+              in
+              PeImpl (ImplElemTrait (id, header, is_negative))
+          | _ -> e)
+        name
+    in
+    let update_item_meta (meta : item_meta) : item_meta =
+      { meta with name = update_name meta.name }
+    in
+    let merged_impl =
+      { merged_impl with item_meta = update_item_meta merged_impl.item_meta }
+    in
+
     (* Replace [merged_impl] in [crate.trait_impls] and filter out the
        other matching impls. *)
     let crate =
@@ -322,7 +347,14 @@ let update_array_default (crate : crate) : crate =
                   }
                 in
                 let sg = { sg with output = TArray (elem_ty, cg, None) } in
-                let fdecl = { fdecl with signature = sg; generics } in
+                let fdecl =
+                  {
+                    fdecl with
+                    signature = sg;
+                    generics;
+                    item_meta = update_item_meta fdecl.item_meta;
+                  }
+                in
                 Some fdecl
             | _ -> [%internal_error] fdecl.item_meta.span)
           else (* Filter *)

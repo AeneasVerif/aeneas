@@ -33,13 +33,6 @@ inductive AlertLevel where
 | Warning : AlertLevel
 | Fatal : AlertLevel
 
-/-- Trait implementation: [discriminant::{impl core::marker::StructuralPartialEq for discriminant::AlertLevel}]
-    Source: 'tests/src/discriminant.rs', lines 6:9-6:18 -/
-@[reducible]
-def AlertLevel.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq AlertLevel := {
-}
-
 /-- [discriminant::{impl core::cmp::PartialEq<discriminant::AlertLevel> for discriminant::AlertLevel}::eq]:
     Source: 'tests/src/discriminant.rs', lines 6:9-6:18
     Visibility: public -/
@@ -57,6 +50,13 @@ def AlertLevel.Insts.CoreCmpPartialEqAlertLevel : core.cmp.PartialEq AlertLevel
   eq := AlertLevel.Insts.CoreCmpPartialEqAlertLevel.eq
 }
 
+/-- Trait implementation: [discriminant::{impl core::marker::StructuralPartialEq for discriminant::AlertLevel}]
+    Source: 'tests/src/discriminant.rs', lines 6:9-6:18 -/
+@[reducible]
+def AlertLevel.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq AlertLevel := {
+}
+
 /-- [discriminant::AlertLevelU8]
     Source: 'tests/src/discriminant.rs', lines 14:0-17:1
     Visibility: public -/
@@ -64,13 +64,6 @@ def AlertLevel.Insts.CoreCmpPartialEqAlertLevel : core.cmp.PartialEq AlertLevel
 inductive AlertLevelU8 where
 | Warning : AlertLevelU8
 | Fatal : AlertLevelU8
-
-/-- Trait implementation: [discriminant::{impl core::marker::StructuralPartialEq for discriminant::AlertLevelU8}]
-    Source: 'tests/src/discriminant.rs', lines 12:9-12:18 -/
-@[reducible]
-def AlertLevelU8.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq AlertLevelU8 := {
-}
 
 /-- [discriminant::{impl core::cmp::PartialEq<discriminant::AlertLevelU8> for discriminant::AlertLevelU8}::eq]:
     Source: 'tests/src/discriminant.rs', lines 12:9-12:18
@@ -87,6 +80,13 @@ def AlertLevelU8.Insts.CoreCmpPartialEqAlertLevelU8.eq
 def AlertLevelU8.Insts.CoreCmpPartialEqAlertLevelU8 : core.cmp.PartialEq
   AlertLevelU8 AlertLevelU8 := {
   eq := AlertLevelU8.Insts.CoreCmpPartialEqAlertLevelU8.eq
+}
+
+/-- Trait implementation: [discriminant::{impl core::marker::StructuralPartialEq for discriminant::AlertLevelU8}]
+    Source: 'tests/src/discriminant.rs', lines 12:9-12:18 -/
+@[reducible]
+def AlertLevelU8.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq AlertLevelU8 := {
 }
 
 end discriminant

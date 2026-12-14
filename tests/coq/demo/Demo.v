@@ -8,17 +8,17 @@ Import ListNotations.
 Local Open Scope Primitives_scope.
 Module Demo.
 
-(** [core::num::{u32}::wrapping_sub]:
-    Source: '/rustc/library/core/src/num/uint_macros.rs', lines 2783:8-2783:58; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 1299:4-1323:5
-    Name pattern: [core::num::{u32}::wrapping_sub]
-    Visibility: public *)
-Axiom core_num_U32_wrapping_sub : u32 -> u32 -> result u32.
-
 (** [core::num::{u32}::wrapping_add]:
     Source: '/rustc/library/core/src/num/uint_macros.rs', lines 2746:8-2746:58; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 1299:4-1323:5
     Name pattern: [core::num::{u32}::wrapping_add]
     Visibility: public *)
 Axiom core_num_U32_wrapping_add : u32 -> u32 -> result u32.
+
+(** [core::num::{u32}::wrapping_sub]:
+    Source: '/rustc/library/core/src/num/uint_macros.rs', lines 2783:8-2783:58; this code is generated from a macro invocation at: '/rustc/library/core/src/num/mod.rs', lines 1299:4-1323:5
+    Name pattern: [core::num::{u32}::wrapping_sub]
+    Visibility: public *)
+Axiom core_num_U32_wrapping_sub : u32 -> u32 -> result u32.
 
 (** [core::panicking::panic]:
     Source: '/rustc/library/core/src/panicking.rs', lines 138:0-138:43

@@ -54,7 +54,7 @@ let sig_uses_static (span : Meta.span option)
   || List.exists
        (fun (c : outlives_pred region_binder) ->
          match c.binder_value with
-         | RLub _, _ -> false
+         | RLlo _, _ -> false
          | long, short -> long = RStatic || short = RStatic)
        sg.item_binder_params.outlives
 
@@ -198,7 +198,9 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
     [%sanity_check_opt_span] span (long <> RErased);
     (* Ignore the locally bound regions (at the level of arrow types for instance *)
     match (short, long) with
-    | RLub _, _ | _, RLub _ -> [%craise_opt_span] span "Unexpected Lub region"
+    | RLlo _, _ | _, RLlo _ -> [%craise_opt_span] span "Unexpected Llo region"
+    | RIntersection _, _ | _, RIntersection _ ->
+        [%craise_opt_span] span "Intersection lifetimes are not supported yet"
     | RVar (Bound _), _ | _, RVar (Bound _) -> ()
     | _, _ ->
         let m = !g in
@@ -224,7 +226,7 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
   List.iter
     (fun (c : outlives_pred region_binder) ->
       match c.binder_value with
-      | RLub _, _ -> ()
+      | RLlo _, _ -> ()
       | _ ->
           add_edges_from_region_binder
             (fun (long, short) -> add_edge ~long ~short)
@@ -257,7 +259,7 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
                explore several times the same type - this is ok *)
             let add_edges_from_outlives (long, short) =
               match long with
-              | RLub ty -> explore_ty (short :: outer) ty
+              | RLlo ty -> explore_ty (short :: outer) ty
               | _ -> add_edges ~long ~shorts:(short :: outer)
             in
             List.iter
