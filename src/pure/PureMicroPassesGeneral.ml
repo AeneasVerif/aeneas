@@ -678,7 +678,7 @@ let simplify_let_bindings =
 
     TODO: this micro-pass will not be sound anymore once we allow stateful
     (backward) functions. *)
-let simplify_duplicate_calls_visitor (_ctx : ctx) (def : fun_decl) =
+let simplify_duplicate_calls_visitor (ctx : ctx) (def : fun_decl) =
   object (self)
     inherit [_] map_expr as super
 
@@ -695,6 +695,11 @@ let simplify_duplicate_calls_visitor (_ctx : ctx) (def : fun_decl) =
               (* May be a backward function call *)
               true
           | _ -> false
+        in
+        (* Two calls which may make choices (they draw random bytes, for
+           instance) may return different values: we do not merge them *)
+        let factor =
+          factor && not (PureChoice.texpr_may_choose ctx.choice bound)
         in
         if factor then
           match tpat_to_texpr def.item_meta.span pat with

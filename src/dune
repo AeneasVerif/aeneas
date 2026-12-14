@@ -97,6 +97,7 @@
   PrintSymbolicAst
   ProgressBar
   Pure
+  PureChoice
   PureErrors
   PureMicroPasses
   PureMicroPassesAnnots

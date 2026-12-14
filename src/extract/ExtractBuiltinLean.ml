@@ -191,6 +191,12 @@ let lean_builtin_types =
     mk_type "core::sync::atomic::AtomicBool" "core.sync.atomic.AtomicBool";
     (* file: "Aeneas/Std/Core/Atomic.lean", line: 12 *)
     mk_type "core::sync::atomic::AtomicU32" "core.sync.atomic.AtomicU32";
+    (* file: "Aeneas/Std/Random.lean", line: 671 *)
+    mk_type "rand_core::UnwrapErr" "rand_core.UnwrapErr";
+    (* file: "Aeneas/Std/Random.lean", line: 583 *)
+    mk_type "rand_core::os::OsError" "rand_core.os.OsError";
+    (* file: "Aeneas/Std/Random.lean", line: 571 *)
+    mk_type "rand_core::os::OsRng" "rand_core.os.OsRng";
   ]
 
 let lean_builtin_consts = []
@@ -1386,6 +1392,42 @@ let lean_builtin_funs =
       "core.str.iter.IteratorChars.next";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
+    (* file: "Aeneas/Std/Random.lean", line: 647 *)
+    mk_fun "rand_core::os::{core::fmt::Debug<rand_core::os::OsError>}::fmt"
+      "rand_core.os.OsError.Insts.CoreFmtDebug.fmt";
+    (* file: "Aeneas/Std/Random.lean", line: 655 *)
+    mk_fun "rand_core::os::{core::fmt::Display<rand_core::os::OsError>}::fmt"
+      "rand_core.os.OsError.Insts.CoreFmtDisplay.fmt";
+    (* file: "Aeneas/Std/Random.lean", line: 615 *)
+    mk_fun
+      "rand_core::os::{rand_core::TryRngCore<rand_core::os::OsRng, \
+       rand_core::os::OsError>}::try_fill_bytes"
+      "rand_core.os.OsRng.try_fill_bytes" ~choice:true;
+    (* file: "Aeneas/Std/Random.lean", line: 592 *)
+    mk_fun
+      "rand_core::os::{rand_core::TryRngCore<rand_core::os::OsRng, \
+       rand_core::os::OsError>}::try_next_u32"
+      "rand_core.os.OsRng.try_next_u32" ~choice:true;
+    (* file: "Aeneas/Std/Random.lean", line: 601 *)
+    mk_fun
+      "rand_core::os::{rand_core::TryRngCore<rand_core::os::OsRng, \
+       rand_core::os::OsError>}::try_next_u64"
+      "rand_core.os.OsRng.try_next_u64" ~choice:true;
+    (* file: "Aeneas/Std/Random.lean", line: 714 *)
+    mk_fun
+      "rand_core::{rand_core::RngCore<rand_core::UnwrapErr<@R, \
+       @Clause0_Error>>}::fill_bytes"
+      "rand_core.UnwrapErr.fill_bytes" ~choice:true;
+    (* file: "Aeneas/Std/Random.lean", line: 694 *)
+    mk_fun
+      "rand_core::{rand_core::RngCore<rand_core::UnwrapErr<@R, \
+       @Clause0_Error>>}::next_u32"
+      "rand_core.UnwrapErr.next_u32" ~choice:true;
+    (* file: "Aeneas/Std/Random.lean", line: 704 *)
+    mk_fun
+      "rand_core::{rand_core::RngCore<rand_core::UnwrapErr<@R, \
+       @Clause0_Error>>}::next_u64"
+      "rand_core.UnwrapErr.next_u64" ~choice:true;
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";
   ]
@@ -1589,6 +1631,33 @@ let lean_builtin_trait_decls =
           ("index", "index");
           ("index_mut", "index_mut");
         ];
+    (* file: "Aeneas/Std/Random.lean", line: 749 *)
+    mk_trait_decl "rand_core::CryptoRng" "rand_core.CryptoRng"
+      ~parent_clauses:[ "RngCoreInst" ];
+    (* file: "Aeneas/Std/Random.lean", line: 743 *)
+    mk_trait_decl "rand_core::RngCore" "rand_core.RngCore"
+      ~methods:
+        [
+          ("next_u32", "next_u32");
+          ("next_u64", "next_u64");
+          ("fill_bytes", "fill_bytes");
+        ]
+      ~choice_methods:[ "next_u32"; "next_u64"; "fill_bytes" ];
+    (* file: "Aeneas/Std/Random.lean", line: 753 *)
+    mk_trait_decl "rand_core::TryCryptoRng" "rand_core.TryCryptoRng"
+      ~parent_clauses:[ "TryRngCoreInst" ];
+    (* file: "Aeneas/Std/Random.lean", line: 674 *)
+    mk_trait_decl "rand_core::TryRngCore" "rand_core.TryRngCore"
+      ~parent_clauses:[ "corefmtDebugInst"; "corefmtDisplayInst" ]
+      ~methods:
+        [
+          ("try_next_u32", "try_next_u32");
+          ("try_next_u64", "try_next_u64");
+          ("try_fill_bytes", "try_fill_bytes");
+          ("unwrap_err", "unwrap_err");
+        ]
+      ~default_methods:[ "unwrap_err" ]
+      ~choice_methods:[ "try_next_u32"; "try_next_u64"; "try_fill_bytes" ];
   ]
 
 let lean_builtin_trait_impls =

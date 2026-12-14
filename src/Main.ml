@@ -35,6 +35,33 @@ Usage: %s [OPTIONS] FILE
 |}
     Sys.argv.(0)
 
+(** Split a list of name patterns separated by commas. A comma which is inside
+    brackets is part of a pattern ([my_crate::{my_crate::Pair<u8,u16>}::get] is
+    a single pattern). *)
+let split_patterns (s : string) : string list =
+  let buf = Buffer.create (String.length s) in
+  let pats = ref [] in
+  let depth = ref 0 in
+  let flush () =
+    pats := Buffer.contents buf :: !pats;
+    Buffer.clear buf
+  in
+  String.iteri
+    (fun i c ->
+      match c with
+      | ',' when !depth <= 0 -> flush ()
+      | _ ->
+          (match c with
+          | '<' | '{' | '(' | '[' -> incr depth
+          (* The '>' of an arrow is not a bracket *)
+          | '>' when i > 0 && s.[i - 1] = '-' -> ()
+          | '>' | '}' | ')' | ']' -> decr depth
+          | _ -> ());
+          Buffer.add_char buf c)
+    s;
+  flush ();
+  List.rev !pats
+
 let matches_name (c : crate) (name : Types.name)
     (m : 'a ExtractName.NameMatcherMap.t) : bool =
   let mctx = Charon.NameMatcher.ctx_from_crate c in
@@ -187,6 +214,20 @@ let () =
          2 with '-mark-ids s1,s2', or '-mark-ids s@1, s@2. The supported \
          prefixes are: 's' (symbolic value id), 'b' (borrow id), 'a' \
          (abstraction id), 'r' (region id), 'f' (pure free variable id)." );
+      ( "-choice-funs",
+        Arg.String
+          (fun pats ->
+            Config.choice_funs := !Config.choice_funs @ split_patterns pats),
+        " Declare that the opaque functions, and the methods of the traits \
+         declared in the crate, whose name matches one of the given patterns \
+         may make choices: they draw random bytes, for instance. Such a \
+         function does not return a 'Result' but a computation with the choice \
+         effect, like the functions which call it (Lean backend only). Declare \
+         a trait method if an implementation of the trait in another crate may \
+         make choices. The patterns are separated by commas without spaces (a \
+         comma inside brackets is part of a pattern); the option can be used \
+         several times. For instance: '-choice-funs \
+         my_crate::sys::read_entropy,my_crate::MyTrait::my_method'." );
       ("-sequential", Arg.Clear parallel, " Execute sequentially");
       ( "-no-progress-bar",
         Arg.Clear progress_bar,
@@ -481,6 +522,16 @@ let () =
       "The -max-recdepth option is valid only for the Lean backend";
   if !emit_json && not (backend () = Lean) then
     fail_with_error "The -emit-json option is valid only for the Lean backend";
+  (* Check the patterns now, to report the ill-formed ones as invalid arguments *)
+  List.iter
+    (fun pat ->
+      try ignore (Charon.NameMatcher.parse_pattern pat)
+      with _ ->
+        fail_with_error
+          ("Option -choice-funs: '" ^ pat ^ "' is not a valid pattern"))
+    !choice_funs;
+  if !choice_funs <> [] && not (backend () = Lean) then
+    fail_with_error "The -choice-funs option is valid only for the Lean backend";
 
   check_arg_implies !diagnose_detailed "-diagnose-detailed"
     !diagnose_micro_passes "-diagnose-micro-passes";

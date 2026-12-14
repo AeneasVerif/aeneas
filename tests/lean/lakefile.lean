@@ -26,6 +26,7 @@ package «tests» {}
 @[default_target] lean_lib Builtin
 @[default_target] lean_lib BuiltinAuto
 @[default_target] lean_lib CastSigned
+@[default_target] lean_lib ChoiceOpaque
 @[default_target] lean_lib ChunksExact
 @[default_target] lean_lib Closures
 @[default_target] lean_lib Constants
@@ -104,6 +105,7 @@ package «tests» {}
 @[default_target] lean_lib Paper
 @[default_target] lean_lib PoloniusList
 @[default_target] lean_lib Print
+@[default_target] lean_lib RandomDraws
 @[default_target] lean_lib Range
 @[default_target] lean_lib RenameAttribute
 @[default_target] lean_lib Results

@@ -7,6 +7,7 @@ import Aeneas.Tactic.Step.Tests.HigherOrderOption
 import Aeneas.Tactic.Step.Tests.IntroOutputs
 import Aeneas.Tactic.Step.Tests.MaxRecDepthMetavar
 import Aeneas.Tactic.Step.Tests.MvcgenSpec
+import Aeneas.Tactic.Step.Tests.Choice
 import Aeneas.Tactic.Step.Tests.ParserErrors
 import Aeneas.Tactic.Step.Tests.SpecParameters
 import Aeneas.Tactic.Step.Tests.TupleDestruct

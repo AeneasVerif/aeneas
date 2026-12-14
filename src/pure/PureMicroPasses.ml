@@ -314,8 +314,11 @@ let compute_reducible (_ctx : ctx) (transl : pure_fun_translation list) :
     *necessary* but convenient. *)
 let apply_passes_to_pure_fun_translations (crate : LlbcAst.crate)
     (trans_ctx : trans_ctx) (type_decls : type_decl list)
-    (trait_impls : trait_impl list) (transl : fun_decl list) :
-    pure_fun_translation list =
+    (trait_decls : trait_decl list) (trait_impls : trait_impl list)
+    (transl : fun_decl list) : pure_fun_translation list =
+  (* The functions which may make choices: some micro-passes are not sound for
+     them (see [simplify_duplicate_calls]) *)
+  let choice, _ = PureChoice.compute ~crate ~trait_decls ~trait_impls transl in
   let fun_decls =
     FunDeclId.Map.of_list
       (List.map (fun (f : fun_decl) -> (f.def_id, f)) transl)
@@ -337,7 +340,15 @@ let apply_passes_to_pure_fun_translations (crate : LlbcAst.crate)
       fvar_id_generator := FVarId.generator_zero
     in
     let ctx =
-      { crate; trans_ctx; type_decls; trait_impls; fun_decls; fresh_fvar_id }
+      {
+        crate;
+        trans_ctx;
+        type_decls;
+        trait_impls;
+        fun_decls;
+        fresh_fvar_id;
+        choice;
+      }
     in
     (ctx, refresh_fvar_id_generator)
   in

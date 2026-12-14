@@ -107,6 +107,11 @@ structure FunInfo where
   /-- If this is a trait method: does this method have a default
       implementation? If yes, we might want to register it as well. -/
   hasDefault : Bool := false
+  /-- Does the function make choices? Its model then does not return a `Result`, which is
+      deterministic, but an interaction tree which also has the choice effect
+      (see `Aeneas.Std.Random`), and so do the functions which call it.
+      This is computed from the type of the model (see `mayChoose`). -/
+  choice : Bool := false
 deriving Repr, Inhabited
 
 instance : ToMessageData FunInfo where
@@ -116,7 +121,8 @@ instance : ToMessageData FunInfo where
   keepTraitClauses : {x.keepTraitClauses},
   canFail : {x.canFail},
   lift : {x.lift},
-  hasDefault : {x.hasDefault} }"
+  hasDefault : {x.hasDefault},
+  choice : {x.choice} }"
 
 structure TraitConst where
   rust : String
@@ -168,6 +174,9 @@ structure TraitDecl where
   methodsInfo : List TraitMethod := []
   /-- The list of default methods -/
   defaultMethods : List String := []
+  /-- The methods which may make choices (see `FunInfo.choice`). This is computed from the types
+      of the fields. -/
+  choiceMethods : List String := []
 deriving Repr, Inhabited
 
 instance : ToMessageData TraitDecl where
@@ -176,7 +185,8 @@ instance : ToMessageData TraitDecl where
   consts : {x.consts},\n  constsInfo : {x.constsInfo},
   types : {x.types},\n  typesInfo : {x.typesInfo},
   methods : {x.methods},\n  methodsInfo : {x.methodsInfo},
-  defaultMethods : {x.defaultMethods} }"
+  defaultMethods : {x.defaultMethods},
+  choiceMethods : {x.choiceMethods} }"
 
 structure TraitImpl where
   extract : Option String := none
@@ -518,6 +528,8 @@ The options are:
 - `methods`, `methodsInfo`: similar but for methods. Note that **by default**, a field for which the user
   provides no information is considered to be a method.
 - `defaultMethods`: lists the methods which have default implementations.
+- `choiceMethods`: the methods which may make choices. It is computed: these are the fields which
+  return an interaction tree with the choice effect, rather than a `Result`.
 -/
 syntax (name := rustTraitDecl) "rust_trait" str Parser.Tactic.optConfig : attr
 
@@ -530,6 +542,45 @@ def elabTraitDeclNameInfo (stx : Syntax) : AttrM (String × TraitDecl) :=
       let info ← liftCommandElabM (elabRustTraitDecl config)
       pure (pat, info)
     | _ => Lean.Elab.throwUnsupportedSyntax
+
+/-- Unfold the reducible definitions at the head of a type until we find an interaction tree
+    (`ITree` is itself reducible: we can not use `whnfR`). -/
+def unfoldToITree (ty : Expr) : Nat → MetaM Expr
+  | 0 => pure ty
+  | fuel + 1 => do
+    let ty := ty.consumeMData
+    if ty.isAppOf `Aeneas.Data.Coinductive.ITree then return ty
+    let .const n _ := ty.getAppFn | return ty
+    unless ← isReducible n do return ty
+    match ← Meta.unfoldDefinition? ty with
+    | some ty => unfoldToITree ty fuel
+    | none => pure ty
+
+/-- Does a model make choices? This is the case if it returns an interaction tree which has
+    the choice effect (`Aeneas.Std.ChoiceEffect`) rather than a `Result`.
+
+    We look at the effect of the computation which the model returns, that is at the first
+    argument of `ITree` in the type of its result, once the reducible definitions are unfolded:
+    - a model which returns `Draw α`, where `abbrev Draw := ITree (RustEffect ⊕ₑ ChoiceEffect)`,
+      makes choices;
+    - a model which returns `Result (ITree (RustEffect ⊕ₑ ChoiceEffect) α)` does not: it is
+      deterministic, and returns a computation as a value.
+
+    We look for the definitions by their names, as this file does not depend on the standard
+    library. -/
+def mayChoose (declName : Name) : AttrM Bool := do
+  let some info := (← getEnv).find? declName | return false
+  let isChoice (e : Expr) : Bool := (e.find? (·.isConstOf `Aeneas.Std.ChoiceEffect)).isSome
+  let check : MetaM Bool :=
+    Meta.forallTelescopeReducing info.type fun _ body => do
+      let ty ← unfoldToITree body 16
+      if !ty.isAppOf `Aeneas.Data.Coinductive.ITree then return false
+      -- `ITree (E : Effect) (α : Type)`
+      let some effect := ty.getAppArgs[0]? | return false
+      if isChoice effect then return true
+      -- The effect may be a reducible definition
+      return isChoice (← Meta.whnfR effect)
+  check.run'
 
 /-- This helper completes the information available in the information provided by the user by
     looking at the definition itself. -/
@@ -572,9 +623,12 @@ def processTraitDecl (declName : Name) (_pat : String) (info : TraitDecl) : Attr
     let mut consts := #[]
     let mut types := #[]
     let mut methods := #[]
+    let mut choiceMethods := #[]
     let fields := structInfo.fieldNames.toList
     for field in fields do
       let rustField ← fieldNameToString false field
+      if ← mayChoose (declName ++ field) then
+        choiceMethods := choiceMethods.push (← fieldNameToString true field)
       if let some info := userParentClauses.get? rustField then
         parentClauses := parentClauses.push info
       else if let some info := userConsts.get? rustField then
@@ -588,7 +642,8 @@ def processTraitDecl (declName : Name) (_pat : String) (info : TraitDecl) : Attr
     pure { info with parentClauses := parentClauses.toList,
                      constsInfo := consts.toList,
                      typesInfo := types.toList,
-                     methodsInfo := methods.toList }
+                     methodsInfo := methods.toList,
+                     choiceMethods := info.choiceMethods ++ choiceMethods.toList }
 
 initialize rustTraitDecls : Attribute TraitDecl ← do
   mkAttribute `rustTraitDeclsArray `rustTraitDecl "Register Rust trait definitions"
@@ -619,6 +674,8 @@ The options are:
   let y ← (↑(foo x) : Result ...)
   ...
   ```
+- `choice`: whether the function may make choices. It is computed: it is `true` if the model
+  returns an interaction tree with the choice effect, rather than a `Result`.
 -/
 syntax (name := rustFun) "rust_fun" str Parser.Tactic.optConfig : attr
 
@@ -644,7 +701,7 @@ def processFun (declName : Name) (_pat : String) (info : FunInfo) : AttrM FunInf
       trace[Extract] "Generating the extraction name"
       pure (← (removeNamePrefix declName)).toString
   --
-  pure { info with extract := extractName }
+  pure { info with extract := extractName, choice := info.choice || (← mayChoose declName) }
 
 initialize rustFuns : Attribute FunInfo ← do
   mkAttribute `rustFunsArray `rustFun "Register Rust Fun definitions"
@@ -800,7 +857,8 @@ def FunInfo.toExtract (info : FunInfo) : MessageData :=
   let canFail := if ¬ info.canFail then m!" ~can_fail:{info.canFail}" else m!""
   let lift := if ¬ info.lift then m!" ~lift:{info.lift}" else m!""
   let hasDefault := if info.hasDefault then m!" ~lift:{info.hasDefault}" else m!""
-  m!"{extract}{keepParams}{keepTraitClauses}{canFail}{lift}{hasDefault}"
+  let choice := if info.choice then m!" ~choice:{info.choice}" else m!""
+  m!"{extract}{keepParams}{keepTraitClauses}{canFail}{lift}{hasDefault}{choice}"
 
 def TraitDecl.toExtract (info : TraitDecl) : MessageData :=
   let extract := info.extract.getD "ERROR_MISSING_FIELD"
@@ -825,7 +883,11 @@ def TraitDecl.toExtract (info : TraitDecl) : MessageData :=
     match info.defaultMethods with
     | [] => m!""
     | _ => m!" ~default_methods:{listToString (info.defaultMethods.map addQuotes)}"
-  m!"{extract}{parentClauses}{types}{consts}{methods}{defaultMethods}"
+  let choiceMethods :=
+    match info.choiceMethods with
+    | [] => m!""
+    | _ => m!" ~choice_methods:{listToString (info.choiceMethods.map addQuotes)}"
+  m!"{extract}{parentClauses}{types}{consts}{methods}{defaultMethods}{choiceMethods}"
 
 def TraitImpl.toExtract (info : TraitImpl) : MessageData :=
   let extract := info.extract.getD "ERROR_MISSING_FIELD"

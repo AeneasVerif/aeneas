@@ -899,6 +899,28 @@ def dep_return_seq : Result (Std.Array U64 25#usize) := do
 
 end CapturedSynthMVarTests
 
+namespace TypedPatLetTests
+
+open Aeneas Aeneas.Std Result
+
+/- A pattern let with the type of the value -/
+def typed_pair (x : Nat × Nat) : Result Nat := do
+  let (a, b) : Nat × Nat := x
+  pure (a + b)
+
+example : typed_pair (1, 2) = ok 3 := rfl
+
+structure Wrapper where
+  val : Nat
+
+def typed_ctor (w : Wrapper) : Result Nat := do
+  let ⟨ v ⟩ : Wrapper := w
+  pure v
+
+example : typed_ctor ⟨ 3 ⟩ = ok 3 := rfl
+
+end TypedPatLetTests
+
 namespace CrossUniverseTests
 
 open Aeneas Aeneas.Std Result

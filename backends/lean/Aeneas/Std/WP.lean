@@ -1,5 +1,6 @@
 module
 public import Aeneas.Std.Primitives
+public import Aeneas.Std.Choice
 public import Aeneas.Std.Delab
 public import Std.Do
 public import Aeneas.Tactic.Solver.Grind.Init
@@ -279,28 +280,72 @@ into one component per name first. -/
 private meta def mkPost (p : Term) (xs : List Term) : MacroM Term := do
   mk_function_syntax p 0 (← expandBinders xs)
 
+/-- `spec% x post`: the specification of `x`, where the predicate is chosen from the type of
+`x`. This is what `x ⦃ post ⦄` expands to: `WP.spec x post` if `x` is a `Result`, and
+`Choice.spec x post` if `x` is a computation which may also make choices (see
+`Aeneas.Std.Random`). -/
+syntax (name := specTerm) "spec% " term:max ppSpace term:max : term
+@[inherit_doc specTerm]
+syntax (name := dspecTerm) "dspec% " term:max ppSpace term:max : term
+
+open Lean Elab Term Meta in
+/-- If `e` is a computation which may make choices, return its specification predicate
+(`Choice.spec` or `Choice.dspec`, which are defined in `Aeneas.Std.Random`).
+
+We elaborate `e` once without an expected type to look at its type, and discard the result:
+in the default case the notation is then elaborated exactly as an application of `WP.spec`.
+The type of the result of `e` may not be known yet (it may be given by the post-condition, as
+in `pickNone ⦃ r => r = (none : Option Nat) ⦄`): we only look at the effect. -/
+private meta def specNotationHead? (e : Term) (div : Bool) : TermElabM (Option Expr) := do
+  let choice ← try
+      withoutModifyingState <| withEnableInfoTree false <| withoutErrToSorry do
+        let x ← elabTerm e none
+        pure (← Aeneas.Std.choiceComputation? (← inferType x)).isSome
+    catch ex => if ex.isRuntime then throw ex else pure false
+  let name := if div then `Aeneas.Std.Choice.dspec else `Aeneas.Std.Choice.spec
+  if choice && (← getEnv).contains name then
+    return some (← mkConstWithFreshMVarLevels name)
+  else return none
+
+open Lean Elab Term in
+private meta def elabSpecNotation (e post : Term) (div : Bool) (expectedType? : Option Expr) :
+    TermElabM Expr := do
+  match ← specNotationHead? e div with
+  | some head =>
+    let r ← elabAppArgs head #[] #[.stx e, .stx post] expectedType?
+      (explicit := false) (ellipsis := false)
+    return r.headBeta
+  | none =>
+    if div then elabTerm (← `(Aeneas.Std.WP.dspec $e $post)) expectedType?
+    else elabTerm (← `(Aeneas.Std.WP.spec $e $post)) expectedType?
+
+open Lean Elab Term in
+elab_rules : term <= expectedType
+  | `(spec% $e $post) => elabSpecNotation e post false expectedType
+  | `(dspec% $e $post) => elabSpecNotation e post true expectedType
+
 /-- Macro expansion for a single element (may expand to several via a grouped binder) -/
 macro_rules
   | `($e ⦃ $x => $p ⦄) => do
     let post ← mkPost p [x]
-    `(Aeneas.Std.WP.spec $e $post)
+    `(spec% $e $post)
   | `($e ⦃ $x => $p ⦄div) => do
     let post ← mkPost p [x]
-    `(Aeneas.Std.WP.dspec $e $post)
+    `(dspec% $e $post)
 
 /-- Macro expansion for multiple elements -/
 macro_rules
   | `($e ⦃ $x $xs:term* => $p ⦄) => do
     let post ← mkPost p (x :: xs.toList)
-    `(Aeneas.Std.WP.spec $e $post)
+    `(spec% $e $post)
   | `($e ⦃ $x $xs:term* => $p ⦄div) => do
     let post ← mkPost p (x :: xs.toList)
-    `(Aeneas.Std.WP.dspec $e $post)
+    `(dspec% $e $post)
 
 /-- Macro expansion for predicate with no arrow -/
 macro_rules
-  | `($e ⦃ $p ⦄) => do `(_root_.Aeneas.Std.WP.spec $e $p)
-  | `($e ⦃ $p ⦄div) => do `(_root_.Aeneas.Std.WP.dspec $e $p)
+  | `($e ⦃ $p ⦄) => do `(spec% $e $p)
+  | `($e ⦃ $p ⦄div) => do `(dspec% $e $p)
 
 /-!
 # Pretty-printing
@@ -367,7 +412,7 @@ private meta def isPostBinderWrapper (e : Expr) : Bool :=
 Returns `(binders, bodyTerm)` where each binder is a `Term` (either a plain
 name like `x` or a (potentially nested) tuple pattern like `(a, b)`).
 -/
-private meta partial def delabPostBinders : DelabM (Array Term × Term) := do
+meta partial def delabPostBinders : DelabM (Array Term × Term) := do
   match_expr (← getExpr).consumeMData with
   | uncurry' _ _ _ _ =>
     /- `uncurry' f`: dive into `f` (arg 3) and peel one binder.

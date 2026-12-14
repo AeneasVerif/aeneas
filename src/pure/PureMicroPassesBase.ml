@@ -14,6 +14,8 @@ type ctx = {
   trait_impls : trait_impl TraitImplId.Map.t;
   trans_ctx : trans_ctx;
   fresh_fvar_id : unit -> fvar_id;
+  choice : PureChoice.t;
+      (** The functions and the trait methods which may make choices *)
 }
 
 let fun_decl_to_string (ctx : ctx) (def : fun_decl) : string =

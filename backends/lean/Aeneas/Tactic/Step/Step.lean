@@ -230,6 +230,7 @@ meta def getBindArgs? (program : Expr) : Option (Expr × Expr) :=
   match_expr program.consumeMData with
   | Bind.bind _ _ _ _ m next => some (m, next)
   | Std.bind _ _ m next => some (m, next)
+  | Aeneas.Data.Coinductive.ITree.bind _ _ _ m next => some (m, next)
   | _ => none
 
 /-- Decompose a registered specification statement -/
@@ -947,10 +948,19 @@ meta def stepAsmsOrLookupTheorem (args : Args) (withTh : Option Expr) :
       -- Try with info.name theorems directly (the `.none`) as well as any liftings
       let liftings : Array (Option LiftingInfo) := #[.none] ++ Array.map .some info.liftings
       for lifting in liftings do
+        /- The program which the theorems to lift are about: if the conversion theorem wraps
+           the program (see `LiftingInfo.program_wrapper`), it is the argument of the wrapper -/
+        let lookupExpr? : Option Expr :=
+          match lifting with
+          | .some { program_wrapper := some wrapper, .. } =>
+            let fExpr := fExpr.consumeMData
+            if fExpr.isAppOf wrapper && fExpr.getAppNumArgs > 0 then some fExpr.appArg! else none
+          | _ => some fExpr
+        let some lookupExpr := lookupExpr? | continue
         let pspecs : Array Name ← do
           let thNames ← stepAttr.find? -- looks up the theorem in a discrimination tree
             (match lifting with | .none => info.spec_name | .some l => l.from_statement)
-            fExpr
+            lookupExpr
           /- TODO: because of reduction, there may be several valid theorems (for
             instance for the scalars). We need to sort them from most specific to
             least specific. For now, we assume the most specific theorems are at

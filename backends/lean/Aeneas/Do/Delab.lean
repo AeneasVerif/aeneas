@@ -53,13 +53,14 @@ private meta def parseCtorBind? (arg : Expr) : DelabM CtorBindShape := do
     | failure
   return { xName, numParams }
 
-/-- Walk a chain of binds (`Std.bind`, or `Bind.bind` for the code elaborated with Lean's `do`)
-    into `doElem`s, recognising tuple and ctor destructuring continuations in addition to plain
+/-- Walk a chain of binds (`Std.bind`, `ITree.bind` for the computations which also make
+    choices, or `Bind.bind` for the code elaborated with Lean's `do`) into `doElem`s, recognising tuple and ctor destructuring continuations in addition to plain
     binds and lets. -/
 meta partial def aeneasDelabDoElems : DelabM (List DoElem) := do
   let e ← getExpr
   let α? :=
     if e.isAppOfArity ``Aeneas.Std.bind 4 then some e.getAppArgs[0]!
+    else if e.isAppOfArity ``Aeneas.Data.Coinductive.ITree.bind 5 then some e.getAppArgs[1]!
     else if e.isAppOfArity ``Bind.bind 6 then some e.getAppArgs[2]!
     else none
   if let some α := α? then
@@ -127,6 +128,15 @@ meta def aeneasDelabDoCore : Delab := whenNotPPOption getPPExplicit <| whenPPOpt
 @[delab app.Aeneas.Std.bind]
 meta def aeneasDelabStdBindDo : Delab := do
   unless (← getExpr).isAppOfArity ``Aeneas.Std.bind 4 do failure
+  aeneasDelabDoCore
+
+/-- Top-level `do`-block delab for `ITree.bind`, restricted to the computations which make
+    choices (the ones whose `do` blocks we elaborate: see `Aeneas.Do.Kind`). -/
+@[delab app.Aeneas.Data.Coinductive.ITree.bind]
+meta def aeneasDelabITreeBindDo : Delab := do
+  let e ← getExpr
+  unless e.isAppOfArity ``Aeneas.Data.Coinductive.ITree.bind 5 do failure
+  unless (e.getAppArgs[0]!.find? (·.isConstOf ``Aeneas.Std.ChoiceEffect)).isSome do failure
   aeneasDelabDoCore
 
 /-- Top-level `do`-block delab for `Bind.bind`, restricted to the `Std.Result` monad

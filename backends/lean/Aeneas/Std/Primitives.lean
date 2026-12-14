@@ -48,30 +48,32 @@ deriving Repr, BEq
 
 open Error
 
-inductive RustEffect.Input : Type where
+/- The effect is universe polymorphic so that it can be combined with effects which live in a
+   higher universe (see `Aeneas.Std.Random`). `Result` uses it in the lowest one. -/
+inductive RustEffect.Input : Type u where
 | fail : Error → RustEffect.Input
 
 @[implicit_reducible]
-def RustEffect.Output (i : RustEffect.Input) : Type :=
+def RustEffect.Output (i : RustEffect.Input.{u}) : Type u :=
   match i with
   | .fail _ => PEmpty
 
 @[implicit_reducible]
-def RustEffect : Effect := {
-  I := RustEffect.Input
-  O := RustEffect.Output
+def RustEffect : Effect.{u} := {
+  I := RustEffect.Input.{u}
+  O := RustEffect.Output.{u}
 }
 
 -- We need Result to be irreducible outside this file (to not break metaprograms which normalize
 -- types), but reducible within. The `unseal` command only affects the local scope.
 @[irreducible]
-def Result (α : Type u) : Type u := ITree RustEffect α
+def Result (α : Type u) : Type u := ITree RustEffect.{0} α
 unseal Result
 attribute [local implicit_reducible] Result
 
 def Result.ok {α} (a : α) : Result α := .ret a
 
-def Result.vis {α} (eff : RustEffect.Input) (k : RustEffect.Output eff → Result α) : Result α := ITree.vis eff k
+def Result.vis {α} (eff : RustEffect.Input.{0}) (k : RustEffect.Output eff → Result α) : Result α := ITree.vis eff k
 
 /- `Result.fail` is deliberately kept opaque: we do *not* mark it with `simp`/`grind` so that it
    never gets unfolded to a `Result.vis`. All the reasoning about `fail` should go through the
@@ -102,7 +104,7 @@ def Result.cases {R}
 inductive MatchResult (α : Type u) : Type u where
 | ok : (a : α) → MatchResult α
 | div : MatchResult α
-| vis : (eff : RustEffect.Input) → (RustEffect.Output eff → Result α) → MatchResult α
+| vis : (eff : RustEffect.Input.{0}) → (RustEffect.Output eff → Result α) → MatchResult α
 
 /-!
 Can simulate a match on the Result type by matching on the output of this function.
