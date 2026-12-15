@@ -647,10 +647,45 @@ def core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut
         fun s' => match s' with
         | none => s
         | some s' =>
-          if h: s'.length + s.length - r.start.val ≤ Usize.max then
-            .from (s'.val ++ s.val.drop r.start.val) (by grind)
+          if h : s'.length = s.length - r.start.val then
+            .from (List.setSlice! s.val r.start s'.val) (by simp)
           else s)
   else ok (none, fun _ => s)
+
+theorem _SliceIndexRangeFromUsizeSlice.get_mut.test {T} (s : Slice T)
+    (r : core.ops.range.RangeFrom Usize) (h : r.start ≤ s.length) :
+  match (core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut r s).match with
+  | .ok (some s1, back) => back (some s1) = s
+  | _ => False := by
+  unfold core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut
+  simp [h, Slice.drop, Slice.length]
+
+theorem _SliceIndexRangeFromUsizeSlice.get_mut.length {T} (s : Slice T)
+    (r : core.ops.range.RangeFrom Usize) :
+  match (core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut r s).match with
+  | .ok (_, back) => ∀ s', (back s').length = s.length
+  | _ => False := by
+  unfold core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut
+  split_ifs with h
+  · simp only [Result.match.ok]
+    intro s'
+    cases s' with
+    | none => rfl
+    | some s' =>
+      simp only
+      split_ifs <;> simp [Slice.length]
+  · simp
+
+example :
+    let s : Slice Nat := Slice.from [1, 2, 3] (by simp; scalar_tac)
+    let r : core.ops.range.RangeFrom Usize := { start := Usize.ofNat 1 }
+    match (core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut r s).match with
+    | .ok (some sub, back) =>
+      let sub' := sub.set (Usize.ofNat 0) 99
+      (back (some sub')).val = [1, 99, 3]
+    | _ => False := by
+  simp [core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut, Slice.drop, Slice.set,
+    Slice.setAtNat, Slice.length, List.setSlice!]
 
 @[expose, rust_fun "core::slice::index::{core::slice::index::SliceIndex<core::ops::range::RangeFrom<usize>, [@T], [@T]>}::get_unchecked"]
 def core.slice.index.SliceIndexRangeFromUsizeSlice.get_unchecked {T : Type _} :
