@@ -1,10 +1,13 @@
 # Exercising the memory model
 
-These are executable, handwritten traces, not generated translations.
-The final section also proves contracts for one fixed storage shape.
-The [example commands](memory-model.md#running-the-examples) run both pages.
-The programs use the public heap transitions, never edit the block table,
-and check complete outputs, including bytes outside the written region.
+How can two pointers have the same address when only one can read the
+byte there? The [first example](#successive-views-of-the-same-byte) follows
+that byte from safe code to raw code and back, twice.
+
+These handwritten Lean programs exercise the [memory model](memory-model.md#terminology)
+through its public operations. Each `#guard` checks an expected result.
+The [final section](#composing-loan-contracts) proves how loan contracts
+compose for arbitrary byte values. [Run the examples](memory-model.md#running-the-examples).
 
 ```lean
 import Aeneas.Std.Heap.Model
@@ -26,11 +29,12 @@ def number (data : List Byte) : Option Nat := do
   return xs.foldr (fun x acc => x.toNat + 256 * acc) 0
 ```
 
-## Successive raw pointers to the same place
+## Successive views of the same byte
 
-This is not copying a pointer. Return to safe code, change the value,
-then borrow again. Both pointers identify the same live byte, but only
-the second one can read it.
+Write `40` through `p`, close its view, then add `2` in safe code.
+Opening a new view gives `q` the same address as `p` but different
+provenance. The distance between them is zero. Reading through `q`
+returns `42`; reading through `p` fails because its view has closed.
 
 ```lean
 def successive : Option UInt8 := do
@@ -54,10 +58,12 @@ def successive : Option UInt8 := do
 
 ## Arithmetic without access
 
-Give the leftmost byte a one-byte view. We can compute the end of the
-allocation and come back, but not read its second byte through that view.
-Changing the address to point at a different allocation cannot grant
-access to it. The last checks need no live allocation at all.
+Pointer arithmetic uses the allocation's bounds; reads use the view's
+bounds. Here `p` has a view of the first byte of a four-byte allocation.
+It can travel to the one-past address and back, but only the first byte
+is readable through that view. Changing its address to match `q` preserves
+`p`'s provenance. After `q`'s allocation is freed, a zero offset and a zero distance
+still succeed, while a read fails.
 
 ```lean
 def motion : Option Unit := do
@@ -160,9 +166,11 @@ def reuse (values : List Nat) : Option (List (List Byte) × List Byte) := do
 #guard (reuse (List.range 256).reverse).isSome
 ```
 
-The table has stronger alignment than its elements. Copy the second
-pair as in Ryu, then write the sign **after** the digits. The overlapping
-case must lose the `1`, not the `+`.
+### Ryu: overlapping writes
+
+The digit table is aligned to two bytes so we can copy the pair `17`
+from offset two. Writing `e+` **after** the digits produces `e+17` when
+the ranges are disjoint and `e+7` when the `+` overwrites the `1`.
 
 ```lean
 def exponent (overlap : Bool) : Option (List Byte) := do
@@ -195,9 +203,11 @@ def localCopy (x : Nat) : Option (List Byte × List Byte) := do
    [90,239,205,171,137,103,90].map Byte.data)
 ```
 
+<a id="nested"></a>
+
 ## Box → raw → safe middle → raw subslice → safe → raw → Box
 
-Derive the safe place from the actual raw view. Suspend only the middle
+Derive the safe reference's pointer from the raw view. Suspend only the middle
 twelve bytes. The four-byte child starts at offset three **within** that
 slice. Check failure of early return, then write back in reverse order.
 
@@ -235,7 +245,7 @@ The kernel uses the same operations in both modes. The wrapper supplies
 one exclusive view twice, or a reader and a disjoint writer. Equality or
 disjointness is a **kernel precondition**: the heap permits individual
 accesses to partially overlapping ranges within one writable view.
-Use explicit little-endian word operations, not assumed `Repr` instances.
+The kernel reads and writes words explicitly in little-endian byte order.
 
 ```lean
 def row : Layout := ⟨64, ⟨32, 5, rfl⟩, by decide⟩
@@ -304,9 +314,10 @@ def framed : Option (List Byte) := do
 #guard framed == some (row15 91 ++ row15 2 ++ row15 84 ++ row15 93)
 ```
 
-The flat matrix loan spans both rows. Here each row has thirteen logical
-elements and **three initialized lanes**, not three uninitialized holes.
-The raw caller observes `[1][12]` only after the backward update.
+The flat matrix loan spans both rows. Each row has thirteen logical
+elements followed by three lanes initialized to zero. Scaling all sixteen
+lanes by `17` leaves those zeros intact. The raw caller can read `[1][12]`
+again once `endBorrow` returns the updated bytes.
 
 ```lean
 def matrix : Option (Nat × List Byte) := do
@@ -482,17 +493,21 @@ def padding : Option (List Byte) := do
 #guard padding == some [.data 42, .uninit, .data 0, .data 0]
 ```
 
-## Lossless snapshots, not a new codec
+## Preserving partially initialized bytes
 
 [`MaybeUninit`](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html#validity)
 preserves non-padding bytes, including provenance. Use a padding-free
 `[MaybeUninit<u8>; 9]` containing eight pointer lanes and one uninitialized
-byte. Moving the snapshot through safe code must preserve both. A `Repr`
-that decoded `.uninit` to a distinct observable state would contradict
-`decode_mono`: filling that byte could not change the result. Using `close`
-and `exposeBytes` avoids weakening the law for ordinary typed reads.
-Do not generalize this to preserving padding across a by-value
-[`transmute`](https://doc.rust-lang.org/std/mem/fn.transmute.html).
+byte. `close` returns all nine symbolic bytes to safe code, and `exposeBytes`
+opens a new view. The stored pointer keeps its provenance and the ninth
+byte stays uninitialized.
+
+Why carry the bytes themselves? For typed reads, `Repr.decode_mono` says
+that filling an uninitialized byte preserves any value already decoded.
+Here we want to observe precisely which bytes are still uninitialized.
+The array has no padding; a by-value
+[`transmute`](https://doc.rust-lang.org/std/mem/fn.transmute.html)
+may discard padding bytes.
 
 ```lean
 def snapshot : Option UInt8 := do
@@ -514,11 +529,14 @@ def snapshot : Option UInt8 := do
 
 ## Where the checks stop
 
-The following two diagnostics deliberately violate the caller's obligations.
-Neither is a valid translation. First, a one-byte loan does not justify a
-two-byte child. A checked projection rejects it, but a caller who goes
-back to the allocation root can supply the larger range. The root alone
-cannot distinguish such a caller from an independent owner.
+The translation must track **which loan authorizes a view** and **when
+that loan may return**. Two counterexamples show why. Both use heap
+operations in an order or range that a correct translation must rule out.
+
+**Range.** A one-byte loan authorizes a one-byte child. `project` checks
+that bound. Going back to the allocation pointer instead lets the caller
+open a two-byte view: the heap sees the allocation's bounds, while the
+translation knows the caller is acting on behalf of the narrower loan.
 
 ```lean
 def widenedChild : Option Bool := do
@@ -532,14 +550,12 @@ def widenedChild : Option Bool := do
 #guard widenedChild == some true
 ```
 
-A parent cannot resume while its child has raw access, as shown in
-`nested`. But if the child itself lends out **all** its bytes, neither
-view has raw permissions. The table no longer distinguishes the following
-wrong return order from a legitimate one. What matters is **later use**,
-not lexical scope. In the first branch the parent writes `9`, closes,
-and the still-outstanding child returns `42` for the same byte. Both
-observations succeed. In the second branch the child finishes first
-and the parent receives `42`.
+**Return order.** In the [nested example](#nested), the child's raw access
+prevents the parent from resuming. Here the child lends out **all** its
+bytes, so both views are suspended. The heap accepts either return order.
+In the first branch the parent resumes early, writes `9` and closes.
+The outstanding child then returns `42` for the same byte. In the second
+branch the child finishes first and the parent receives `42`.
 
 ```lean
 def returnOrder : Option (UInt8 × UInt8 × UInt8) := do
@@ -569,19 +585,16 @@ it in order. Enforcing that property inside the model would require
 tracking which suspended loan authorizes each child; a test for overlapping
 active writers is insufficient.
 
-These traces test storage, not the correctness of target-specific codecs,
-allocator failure, destructor scheduling, or the translation of safe loans.
-In particular, integer helpers here do not establish `Repr` laws, and the
-traces make no claim about typed zero-sized operations or reconstruction
-of a pointer from integer bytes.
+See [Assumptions on the translation](memory-model.md#assumptions-on-the-translation)
+for the full division of responsibilities between the heap and its caller.
 
 ## Composing loan contracts
 
-This optional, standalone block uses Aeneas's `step` tactic. Fix the
-geometry (one byte at address 16), but quantify over the initial byte
-and both writes. The three block descriptions below specify **expected**
-states; the program obtains its pointers and states from heap operations.
-`checked` treats rejection as failure for this experiment only.
+This standalone proof uses Aeneas's `step` tactic. The allocation is one
+byte at address 16. The proof works for every initial value and every
+pair of writes. The three heap descriptions below specify the expected
+states after each operation. `checked` turns a rejected operation into
+a failure so that each contract must establish success.
 
 ```lean step
 import Aeneas.Std.Heap.Model
@@ -698,11 +711,10 @@ same-value write. `blocked` also rules out returning the parent with
 an active writer, writing one byte past the child and returning either
 loan twice on the resulting state.
 
-The equalities make each next call possible **on the state just returned**.
-They do not consume Lean hypotheses. `enter` fixes the range and mode by
-construction; `writeBack` closes the child before resuming its parent;
-`finish` follows the last read. None proves that an arbitrary translation
-follows that schedule. In particular, replacing a checked call by an
-unrestricted heap operation can still give the counterexamples above.
-General contracts should describe just the affected range and frame the
-rest, rather than enumerate blocks as this small experiment does.
+Each contract establishes the next call's preconditions **on the state just
+returned**. `enter` fixes the range and mode; `writeBack` closes the child
+before resuming its parent; `finish` follows the last read. The proof covers
+this sequence. Since Lean hypotheses remain available after use, the
+translation still has to enforce the [loan discipline](#where-the-checks-stop).
+For larger heaps, contracts could describe the affected range and state
+that everything outside it stays unchanged.

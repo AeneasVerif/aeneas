@@ -1,32 +1,60 @@
 # A memory model for Rust references and raw pointers
 
-Much of the appeal of Aeneas is that we can reason about safe Rust code
-as functions on values. But two variables can hold the same value and
+Much of the appeal of Aeneas is that we can reason about safe code
+as functions on values. But two Rust variables can hold the same value and
 still have different addresses. Even safe Rust can observe that difference,
 and unsafe code can read or modify the bytes at those addresses.
 
 This PR proposes a standalone Lean memory model for Rust programs that
-mix safe references and raw pointers. The goal is to preserve what
+use both safe references and raw pointers. The goal is to preserve what
 pointers can observe without making ordinary safe reads and updates go
-through a heap. The model keeps the location of a place alongside its
-value and gives raw code a temporary view of its bytes. Ending a view
-revokes access without ending the allocation's lifetime.
+through a heap or stack. In this model, safe references carry both a value
+and a pointer. Raw code can use that same address to read or write bytes
+through a temporary view. Closing the view ends that access but keeps the
+allocation alive.
 
-The PR describes [what a future translation must provide](#assumptions-on-the-translation)
-but does not change Aeneas extraction, its `Result` monad or the current
-Rust library models. The Lean examples are handwritten counterparts of
-the Rust examples, not compiler output or a proof of translation correctness.
-See [longer executable examples](memory-examples.md) for the reusable
-formatter, nested mutable views, in-place and disjoint kernels, and a
-circular doubly linked list.
+**[Executable examples →](memory-examples.md)** Start with
+[two successive views of one byte](memory-examples.md#successive-views-of-the-same-byte),
+then follow a [reusable formatter](memory-examples.md#zmij-one-buffer-many-returned-slices)
+or a [nested borrow through a Box](memory-examples.md#nested).
+[Run the examples](#running-the-examples) from `backends/lean`.
 
-Compared with the [earlier byte heap](https://github.com/AeneasVerif/aeneas/pull/1548),
+The model consists of two Lean files:
+
+- [Repr.lean](../backends/lean/Aeneas/Std/Heap/Repr.lean) defines pointers,
+  symbolic bytes and the representation of Rust values in memory.
+- [Model.lean](../backends/lean/Aeneas/Std/Heap/Model.lean) defines allocations,
+  temporary views, per-byte permissions and the operations that manipulate them.
+
+The handwritten Lean examples illustrate [what a future translation must
+provide](#assumptions-on-the-translation). Aeneas extraction, its `Result`
+monad and the Rust library models are unchanged.
+
+Compared with our [earlier byte heap](https://github.com/AeneasVerif/aeneas/pull/1548),
 the model uses one untyped `Ptr`, one checked update on byte ranges, and a
-finite table whose indices also supply fresh identities. The type and layout
+single table of allocations and views. The type and layout
 live on the access, not on the pointer. This removes casts from the memory
 model without making a misaligned access or an invalid decoding succeed.
-`Located` is the information common to safe references and Box pointees,
-not a proposal to identify their Rust types or ownership rules.
+`Pointee` pairs the value pointed to by a `&T`, `&mut T` or `Box<T>` with
+its aligned pointer. Their borrowing and ownership rules remain distinct.
+
+## Terminology
+
+In Rust, a [place expression](https://doc.rust-lang.org/reference/expressions.html#place-expressions-and-value-expressions)
+such as `x`, `x.field` or `a[i]` denotes a **place** in memory. We use
+*place* when discussing Rust and its translation. The model uses five terms:
+
+- **Allocation** — a range of bytes with a lifetime. A new allocation is
+  distinct from an earlier one even if it reuses the same address range.
+- **Address** — a numerical position in memory, represented here by a `UInt64`.
+- **View** — temporary access to all or part of an allocation. A view records
+  the bytes and their current permissions. Its mode (shared, exclusive or
+  owned) stays fixed even as loans change those permissions.
+- **Pointer** — an address with optional provenance. A slice pointer also
+  carries a length in elements.
+- **Provenance** — in this model, the allocation or view a pointer comes
+  from. A safe reference's pointer identifies the allocation directly;
+  a raw pointer used for access identifies a view of it.
 
 ## Which reference did we select?
 
@@ -46,26 +74,28 @@ fn increment(x: &mut u8) {
 }
 ```
 
-`choose` returns `flag`, even though both locals have the same value. The
-problem is visible in **safe** Rust. In an experimental extraction of the
-`u32` version at `36d6d575`, the body reduced to the following (abridged):
+`choose` returns `flag`, even though both locals have the same value.
+The distinction is observable in **safe** Rust.
+
+**Earlier extraction.** In the `u32` version extracted at `36d6d575`
+(abridged below), both branches return `x`. For a fixed placement,
+`observe` cannot tell which reference was selected:
 
 ```text
 let b ← if flag then ok x else ok x
 observe (placement.sub 0) (SharedBorrow.mk x) (SharedBorrow.mk b)
 ```
 
-For fixed placement, `observe` cannot recover the choice. Supplying the
-right addresses at each observation requires the caller to reconstruct it.
-Instead, choose addresses for the **two locals** once, independently of
-`flag`. Carry the selected reference through the branch and the call.
+**Proposed translation.** This handwritten Lean version reserves storage
+for both `u8` locals independently of `flag` and passes the selected
+reference to `observe`:
 
 ```lean
 import Aeneas.Std.Heap.Model
 open Aeneas.Memory
 
 abbrev byteLayout := Repr.u8.toLayout
-abbrev Ref8 := Located UInt8 byteLayout
+abbrev Ref8 := Pointee UInt8 byteLayout
 
 def observe (a b : Ref8) : Bool := a.ptr.addrEq b.ptr
 
@@ -84,18 +114,21 @@ def increment (x : Ref8) : UInt8 := x.val + 1
 #guard increment ⟨⟨some 0, 16⟩, 255, by decide⟩ == 0
 ```
 
-`reserve` rejects overlapping live storage. The local heap here goes out
-of scope with `choose`; no pointer escapes. The cost of tracking identity
-is at the owner, not in `observe` or `increment`. `increment` still returns
-just the updated value. The caller can use `{ x with val := increment x }`
+`reserve` rejects overlapping live allocations. The local heap here goes out
+of scope with `choose`; no pointer escapes. Only the owner tracks the
+allocations. `increment` still returns just the updated value. The caller
+can use `{ x with val := increment x }`
 without changing its pointer or alignment proof.
 
-## A layout is not a codec
+## Memory layout and byte representation
 
-`Layout` gives the size in bytes (including trailing padding) and alignment.
-`Repr T` extends it with the relation between `T` and its symbolic bytes.
-This matters even for a pair of bytes: projecting the second byte needs the
-array stride but no encoder for the array.
+`Layout` gives a type's size in bytes (including trailing padding) and
+alignment. `Repr T` also describes how to encode values of `T` as symbolic
+bytes and decode them back.
+
+In the example below, the element layout tells us where `a[1]` is.
+Writing through the pointer and reading back the result require the byte
+representation of `u8`, but not of the whole array.
 
 ```rust
 #[test]
@@ -128,9 +161,61 @@ def projectedWrite : Option (UInt8 × UInt8) := do
 `project` checks the immediate parent's bounds and the child's alignment.
 The translator supplies the correct offset and value projection (`Prod.snd`
 for the second element here). `restore` requires a whole view of the right
-size and decodes its **current** contents at the original location. For
+size and pairs its decoded **current** value with the original pointer. For
 partial initialization or observable padding, `close` instead returns the
 exact bytes. Neither operation reconstructs ownership from an address.
+
+### Where does a slice's length live?
+
+A raw slice pointer `*const [T]` carries a data pointer and an element
+count. The count belongs to the pointer value, not the allocation or
+view. These two slices start at the same address, but Rust's
+[`ptr::eq`](https://doc.rust-lang.org/std/ptr/fn.eq.html) also compares
+their lengths:
+
+```rust
+#[test]
+fn slice_pointers() {
+    let a = [10_u8, 20, 30, 40];
+    let slots: [*const [u8]; 2] = [&a[..2], &a[..]];
+    let [x, y] = slots;
+    assert!(std::ptr::addr_eq(x, y));
+    assert!(!std::ptr::eq(x, y));
+    assert_eq!((x.len(), y.len()), (2, 4));
+}
+```
+
+`SlicePtr` pairs a thin `Ptr` with a `UInt64` length. For this example
+we assume a 16-byte layout: eight pointer lanes followed by the length
+in little-endian order. This is a target choice, not a portable Rust ABI.
+We copy **the pointers**, then use each recovered length to read the
+corresponding prefix of the original buffer.
+
+```lean
+def slicePointers : Option (List Byte × List Byte) := do
+  let (base, s₀) ← Heap.reserve {} 16 (byteLayout.array 4)
+  let (p, s₁) ← s₀.exposeBytes base .shared ([10,20,30,40].map Byte.data)
+  let x : SlicePtr := ⟨p, 2⟩
+  let y : SlicePtr := ⟨p, 4⟩
+  let layout := Repr.slicePtr.toLayout
+  let (slots, s₂) ← s₁.reserve 32 (layout.array 4)
+  let (src, s₃) ← s₂.exposeBytes slots .owned (List.replicate (4 * layout.size) .uninit)
+  let s₄ ← s₃.write src Repr.slicePtr x (Repr.sliceEncoding x) rfl
+  let s₅ ← s₄.write (← s₄.offset src layout.size) Repr.slicePtr y (Repr.sliceEncoding y) rfl
+  let dst ← s₅.offset src (2 * layout.size)
+  let s₆ ← s₅.copyBytes src dst (2 * layout.size)
+  let a ← s₆.read dst Repr.slicePtr
+  let b ← s₆.read (← s₆.offset dst layout.size) Repr.slicePtr
+  guard (a == x && b == y && a.data.addrEq b.data && !a.ptrEq b)
+  return (← s₆.readBytes a.data a.len.toNat, ← s₆.readBytes b.data b.len.toNat)
+
+#guard slicePointers == some ([10,20].map Byte.data, [10,20,30,40].map Byte.data)
+```
+
+Here one element is one byte. In general the translation computes the
+byte extent with `elemLayout.array len` and checks slice bounds in
+elements. The heap checks the requested byte range against the view;
+it cannot infer the shorter slice's bound from the shared data pointer.
 
 ## Repeated borrows of one buffer
 
@@ -164,8 +249,9 @@ fn examples() {
 ```
 
 Rather than supply two addresses and assume their equality, pass the
-retained place to both exposures. `close` returns the current bytes to
-safe code. The snapshot below represents the four array elements.
+same allocation pointer to both calls to `exposeBytes`. `close` returns
+the current bytes to safe code. The snapshot below represents the four
+array elements.
 
 ```lean
 def digit (s : Heap) (buf : Ptr) (bytes : List Byte) (n : UInt8) :
@@ -199,39 +285,70 @@ because both views belong to one live allocation. It cannot authorize a
 read. Equal addresses alone do not establish a common allocation: one
 allocation's end may equal another's start.
 
-## What the model checks
+## Pointer provenance, allocation bounds and access permissions
 
-[Model.lean](../backends/lean/Aeneas/Std/Heap/Model.lean) uses one array of
-records. Indices are never reused. `Ptr` contains a numerical address and
-an **optional** index. `none` models [`without_provenance`](https://doc.rust-lang.org/std/ptr/fn.without_provenance.html),
+The cursor in the previous example still points into a live allocation,
+but its view has ended. This illustrates why comparing pointers, computing
+their distance and accessing memory require different checks.
+
+| Operation | What the model checks |
+|---|---|
+| Address equality (`Ptr.addrEq`) | Only the numerical addresses, as in Rust's [`addr_eq`](https://doc.rust-lang.org/std/ptr/fn.addr_eq.html). Lean `==` also compares provenance. |
+| Pointer subtraction (`Heap.distance`) | The stride must be positive. Equal addresses give zero. Otherwise both positions must lie in the same live allocation (including one-past) and differ by a multiple of the stride. |
+| Read or write | An active view must cover the entire range and permit the operation on each byte. Aligned operations also check alignment, and typed reads must decode successfully. |
+
+### How the model represents provenance
+
+In [Model.lean](../backends/lean/Aeneas/Std/Heap/Model.lean), a pointer
+(`Ptr`) carries a numerical address and optional provenance: an index into
+a table of allocations and views. Indices are never reused. `none` models
+[`without_provenance`](https://doc.rust-lang.org/std/ptr/fn.without_provenance.html),
 including null. Unlike an unused index, it cannot become valid when the
 table grows. The same untyped pointer works for any access layout.
 
-| Question | Evidence |
-|---|---|
-| Do two thin pointers compare equal? | `Ptr.addrEq` compares addresses as in Rust's [`addr_eq`](https://doc.rust-lang.org/std/ptr/fn.addr_eq.html). Lean `==` also compares provenance. |
-| Does `Heap.distance` succeed? | Positive stride, and either equal addresses or two positions in the same live allocation (including one-past) separated by an exact multiple of the stride. |
-| Can we read or write? | Active view, sufficient range, the access's alignment and per-byte permission; typed reads also require a successful decode. |
+`reserve` records an allocation's address range without storing its contents.
+`locate` pairs a value with an aligned pointer into that allocation.
+`project` adjusts the address by a checked byte offset and preserves
+provenance. `expose` takes an encoding of the value. `exposeBytes` also
+handles uninitialized or partially initialized bytes. Opening a view
+keeps the address but gives the returned pointer fresh provenance.
+Copies of that pointer share the view.
 
-A root reserves a range without storing its contents. `locate` pairs a
-value with an aligned location; a projection uses the same root and a
-checked byte offset. `expose` takes an encoding of that value. `exposeBytes`
-also handles uninitialized or partially initialized storage. Opening a new
-view chooses a fresh permission index, **not** a fresh address or root.
-Copies of a raw pointer keep their index.
+### Concrete addresses and finite memory
 
-**Motion is not access.** [`offset`](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset)
+Rust programs can compare numerical addresses, perform wrapping arithmetic
+and inspect the bytes of a stored pointer. An abstract allocation identity
+alone cannot predict these observations. We therefore model addresses as
+`UInt64` on our 64-bit target and track provenance separately.
+
+`Heap.reserve` checks a proposed base address; it does not choose one.
+The base must be nonzero and aligned, the size must be less than `2^63`,
+and the range must not overlap live storage. Even the one-past address
+must fit: `base + size < 2^64`, computed without wrapping.
+
+One rejected base does not mean that memory is exhausted. If **no** base
+satisfies these conditions, execution is stuck at `Heap.reserve`: the
+model has no successful transition. The surrounding semantics determines
+how to handle allocation failure. A proof that requires successful
+allocation must establish that a placement exists or state that assumption
+explicitly; the model does not postulate an unlimited supply of addresses.
+
+### Pointer arithmetic within an allocation
+
+[`offset`](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset)
 uses the allocation bounds for both endpoints. A zero-byte displacement
 returns the original pointer without a lookup. `Ptr.wrappingOffset` and
 `Ptr.withAddr` can even leave the allocation, but preserve the original
 view. `Heap.lookup` still checks that view's bounds for access. This lets
 us model pointer arithmetic without widening a subslice's permissions.
 For [`offset_from`](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset_from),
-equal addresses give zero even across allocations, **not** evidence of a
-common root. A zero-sized element is rejected before that shortcut; the
+equal addresses give zero even if the pointers come from different
+allocations. A zero-sized element is rejected before that shortcut; the
 Rust adapter must report the specified panic.
 
-**A new pointer need not mean a new view.** Unlike the formatter, repeated
+### Multiple raw pointers to the same buffer
+
+Unlike the formatter, repeated
 [`Vec::as_mut_ptr`](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.as_mut_ptr)
 calls preserve earlier pointers to the buffer. Use one active view until
 the last access, not two conflicting exclusive views. Here we model just
@@ -272,11 +389,13 @@ def twoLivePointers : Option (UInt8 × UInt8) := do
 #guard twoLivePointers == some (2, 3)
 ```
 
+### Borrowing and restoring byte ranges
+
 An exclusive byte has depth zero. A positive depth permits reads only.
 Overlapping readers must agree on the exact symbolic byte. `borrow` suspends
 raw access to a range until `endBorrow` restores it; `share` and `endShare`
 adjust the depth. Restoration is checked against other active views. Even a
-fully suspended view blocks storage release.
+fully suspended view prevents release of the allocation.
 
 ```lean
 def reborrow : Option UInt8 := do
@@ -297,14 +416,24 @@ def reborrow : Option UInt8 := do
 #guard reborrow == some 7
 ```
 
+The [nested Box example](memory-examples.md#nested) follows a write through
+two safe-to-raw transitions. Safe code borrows the middle of a raw buffer,
+then exposes a smaller slice to raw code. The updated bytes travel back
+through both levels to the Box. A [one-byte variant](memory-examples.md#composing-loan-contracts)
+shows how `@[step]` contracts compose across these transitions.
+
+### Ownership and deallocation
+
 Only a full, unaliased allocation can open an owned view. For a Box,
-moving the handle keeps the pointee's place; cloning a `Box<u8>` needs
-another reservation. `into_raw` corresponds to opening an owned view,
+moving the handle preserves the pointer to the pointee; cloning a `Box<u8>` needs
+a distinct allocation. `into_raw` corresponds to opening an owned view,
 `from_raw` to closing it, **not** to freeing storage. The caller must also
 establish [Box validity](https://doc.rust-lang.org/std/boxed/index.html#memory-layout).
-`dealloc` closes an owned view and releases its root. It does not check
+`dealloc` closes an owned view and releases its allocation. It does not check
 the [allocator and original layout](https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html#tymethod.dealloc).
 Address reuse does not revive old pointers.
+
+### Storing pointers as bytes
 
 [Repr.lean](../backends/lean/Aeneas/Std/Heap/Repr.lean) separates admissible
 write encodings from readable representations. Decoding may ignore
@@ -335,6 +464,8 @@ def overwriteLane : Option Bool := do
 
 #guard overwriteLane == some true
 ```
+
+### Field bounds and alignment
 
 Consider a 16-byte buffer. A ninth byte is in bounds for the buffer but
 not for its eight-byte prefix. A pointer stored at offset one fits, but
@@ -378,16 +509,16 @@ the shared reference is live. Compilation does not discharge the
 
 | The translation supplies | Why the heap cannot infer it |
 |---|---|
-| The target `Layout` at each storage reservation, projection and typed pointer calculation. Pass it for abstract types through generic calls and trait dispatch. Supply field offsets, slice lengths and element strides from that same layout. | A Lean value does not determine its Rust size, padding, field order or alignment. `Layout.array` uses the padded element size. |
+| The target `Layout` for each allocation, projection and typed pointer calculation. Pass it for abstract types through generic calls and trait dispatch. Derive field offsets and strides from that layout and preserve slice lengths as metadata. | A Lean value does not determine its Rust size, padding, field order or alignment. `Layout.array` uses the padded element size. |
 | A matching `Repr T` at typed byte boundaries, with the target's validity, initialization and provenance rules. Carry exact snapshots where a value forgets observable bytes. | A codec's Lean laws do not establish Rust layout fidelity. Unaligned access never justifies an unaligned safe reference. |
-| One reservation per live addressable storage instance. Preserve it through assignment, reborrowing, joins, calls, loops and backward updates; project within it. Distinguish fresh locals and copies from aliases. | Equal values need not occupy the same place. Repeated observations must not choose new storage. Raw pointer copies retain the same view. |
-| The correct access mode, operation order and matching return at the end of each loan. Suspend inaccessible safe values, close children before parents and propagate current contents exactly once. | `Located` is not linear. The heap checks conflicts, not the provenance of a supplied safe snapshot or the authority to restore it. |
-| Derive each child from its actual parent, within its range and permissions. Never synthesize a view ID from an address or a table index. | A root identifies storage, not authority over all of it. `exposeBytes` checks allocation bounds, not which suspended loan authorized the exposure. |
+| Keep the same pointer for each Rust place while its storage remains live, including across assignment, reborrowing, joins, calls, loops and backward updates. Derive field and element pointers by projection. Distinguish fresh locals and copies from aliases. | Equal values need not occupy the same place. Repeated observations of one place must agree on its address and allocation. Raw pointer copies retain the same view. |
+| The correct view mode, operation order and matching return at the end of each loan. Suspend inaccessible safe values, close children before parents and propagate current contents exactly once. | `Pointee` is not linear. The heap checks conflicts, not whether a supplied snapshot is current or the caller may restore it. |
+| Derive each child from its actual parent, within its range and permissions. Never invent provenance from an address or a guessed table index. | A pointer to an allocation does not authorize access to all of it. `exposeBytes` checks allocation bounds, not which suspended loan authorized the exposure. |
 | Ownership and lifetime events, including actual drop. Only the owner can request `.owned` or `release`; a field at offset zero does not inherit ownership. | Bounds alone cannot distinguish a full-sized field from an owner, nor a Box move from deallocation. |
 
 For each range, retain the current safe contents or the active views
 that represent them. A loan must identify its parent, authorized subrange
-and access mode. While a child is outstanding, suspend conflicting uses
+and view mode. While a child is outstanding, suspend conflicting uses
 of that range, even if the child lends out all its bytes. Return it once,
 after its descendants, without imposing an order on disjoint siblings.
 Respect read-only storage and [reference liveness](https://doc.rust-lang.org/reference/behavior-considered-undefined.html#r-undefined.alias)
@@ -439,7 +570,9 @@ not just that of the field. `copyBytes` has [`copy`](https://doc.rust-lang.org/s
 overlap semantics; typed callers check alignment and size, and additionally
 disjointness for [`copy_nonoverlapping`](https://doc.rust-lang.org/std/ptr/fn.copy_nonoverlapping.html).
 
-The model covers sequential execution with 64-bit little-endian thin pointers. Typed zero-sized
+The model covers sequential execution on a 64-bit little-endian target.
+Heap operations use thin pointers; `Repr.slicePtr` illustrates one layout
+for wide slice pointers. Typed zero-sized
 accesses, exposed-provenance reconstruction, arbitrary allocator layouts,
 interior mutability and unwinding are outside its scope. A mutable byte
 loan across pointer lanes needs write history: an unchanged value does
