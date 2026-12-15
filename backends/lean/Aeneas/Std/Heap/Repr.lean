@@ -14,6 +14,18 @@ universe u
 abbrev Alignment := { n : Nat // ∃ k : Nat, n = 2 ^ k }
 abbrev Address := UInt64
 
+/-- Size includes trailing padding, so it is also the array stride.
+Locating a place does not require a codec for its contents. -/
+structure Layout where
+  size : Nat
+  align : Alignment
+  aligned : align.val ∣ size
+
+def Layout.array (elem : Layout) (count : Nat) : Layout where
+  size := count * elem.size
+  align := elem.align
+  aligned := Nat.dvd_mul_left_of_dvd elem.aligned count
+
 /-- Provenance selects a view. Its root, not the numerical address, identifies storage. -/
 structure Ptr where
   provenance : Nat
@@ -75,12 +87,9 @@ def Cell.compatible : Cell → Cell → Bool
 /-- `decode` decides which bytes must be initialized, and may ignore padding or
 observe pointer lanes numerically. `encode` must not invent provenance.
 Both fields are calibrated to the represented Rust type. -/
-structure Repr (ty : Type u) where
-  size : Nat
-  align : Alignment
+structure Repr (ty : Type u) extends Layout where
   decode : Vector Byte size → Option ty
   encode : ty → Vector Byte size → Prop
-  aligned : align.val ∣ size
   /- Every value can be encoded in size bytes. -/
   encode_complete : ∀ value, ∃ bytes, encode value bytes
   /- Every encoding of a value decodes correctly -/
@@ -94,6 +103,12 @@ structure Repr (ty : Type u) where
 namespace Repr
 
 variable {ty : Type u}
+
+/-- Decode a snapshot only if it covers exactly one value. -/
+def decodeList (repr : Repr ty) (data : List Byte) : Option ty :=
+  if h : data.length = repr.size then
+    repr.decode ⟨data.toArray, by simp [h]⟩
+  else none
 
 /-- Pointer payloads are derived from admissible representations, not stored
 as a second description of the value. This does not grant pointee access. -/

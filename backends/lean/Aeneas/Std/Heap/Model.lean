@@ -12,10 +12,10 @@ namespace Aeneas.Memory
 
 /-- Safe references and Box pointees can carry this information without
 identifying their ownership disciplines. Updating `val` preserves the place. -/
-structure Located (T : Type) (align : Alignment) where
+structure Located (T : Type) (layout : Layout) where
   ptr : Ptr
   val : T
-  aligned : align.val ∣ ptr.address.toNat
+  aligned : layout.align.val ∣ ptr.address.toNat
 
 inductive Access where
   | shared
@@ -60,9 +60,10 @@ variable {T : Type}
 
 /-- Reserve a fresh allocation lifetime. Check bounds before constructing
 any machine address; one-past must be representable too. -/
-def reserve (s : Heap) (base : Address) (size : Nat) (align : Alignment) :
+def reserve (s : Heap) (base : Address) (layout : Layout) :
     Option (Ptr × Heap) := do
-  guard (base ≠ 0 ∧ align.val ∣ base.toNat ∧ size < 2^63 ∧ base.toNat + size < 2^64)
+  let size := layout.size
+  guard (base ≠ 0 ∧ layout.align.val ∣ base.toNat ∧ size < 2^63 ∧ base.toNat + size < 2^64)
   guard (s.blocks.all fun b => match b.status with
     | .storage true => size == 0 || b.size == 0 || b.limit ≤ base.toNat ||
         base.toNat + size ≤ b.base.toNat
@@ -80,11 +81,11 @@ def lookup (s : Heap) (p : Ptr) (size : Nat := 0) : Option Block := do
 
 /-- Locate a safe value in an existing reservation, including after projection.
 The caller supplies the Rust layout and justifies the projected value. -/
-def locate (s : Heap) (place : Ptr) (repr : Repr T) (value : T) :
-    Option (Located T repr.align) := do
-  let b ← s.lookup place repr.size
+def locate (s : Heap) (place : Ptr) (layout : Layout) (value : T) :
+    Option (Located T layout) := do
+  let b ← s.lookup place layout.size
   guard (place.provenance = b.root)
-  if h : repr.align.val ∣ place.address.toNat then
+  if h : layout.align.val ∣ place.address.toNat then
     return ⟨place, value, h⟩
   else none
 
@@ -94,12 +95,20 @@ def offset (s : Heap) (p : Ptr) (bytes : Int) : Option Ptr := do
   guard (b.base.toNat ≤ target ∧ target ≤ b.limit)
   return { p with address := UInt64.ofNat target.toNat }
 
-def distance (s : Heap) (p q : Ptr) (stride : Nat) : Option Int := do
+/-- Check containment in the immediate parent, not just the allocation.
+The field offset and value projection must describe the same Rust field. -/
+def project {U : Type} {parent : Layout} (s : Heap) (x : Located T parent)
+    (offsetBytes : Nat) (child : Layout) (get : T → U) : Option (Located U child) := do
+  guard (offsetBytes + child.size ≤ parent.size)
+  let p ← s.offset x.ptr offsetBytes
+  s.locate p child (get x.val)
+
+def distance (s : Heap) (p q : Ptr) (elem : Layout) : Option Int := do
   let a ← s.lookup p
   let b ← s.lookup q
   let delta := (p.address.toNat : Int) - q.address.toNat
-  guard (a.root = b.root ∧ stride > 0 ∧ delta % stride = 0)
-  return delta / stride
+  guard (a.root = b.root ∧ elem.size > 0 ∧ delta % elem.size = 0)
+  return delta / elem.size
 
 def noViews (s : Heap) (root : Nat) : Bool :=
   s.blocks.all fun b => b.root != root || !b.active
@@ -141,7 +150,7 @@ def exposeBytes (s : Heap) (place : Ptr) (access : Access) (data : List Byte) :
   let view := Block.mk b.root place.address data.length (.active access cells)
   return (⟨id, place.address⟩, ⟨s.blocks.push view⟩)
 
-def expose (s : Heap) (access : Access) (repr : Repr T) (x : Located T repr.align)
+def expose (s : Heap) (access : Access) (repr : Repr T) (x : Located T repr.toLayout)
     (data : Vector Byte repr.size) (_ : repr.encode x.val data) : Option (Ptr × Heap) :=
   s.exposeBytes x.ptr access data.toList
 
@@ -169,14 +178,21 @@ def readBytes (s : Heap) (p : Ptr) (size : Nat) : Option (List Byte) := do
 
 def readUnaligned (s : Heap) (p : Ptr) (repr : Repr T) : Option T := do
   guard (repr.size > 0)
-  let data ← s.readBytes p repr.size
-  if h : data.length = repr.size then
-    repr.decode ⟨data.toArray, by simp [h]⟩
-  else none
+  repr.decodeList (← s.readBytes p repr.size)
 
 def read (s : Heap) (p : Ptr) (repr : Repr T) : Option T := do
   guard (repr.align.val ∣ p.address.toNat)
   s.readUnaligned p repr
+
+/-- Return a whole typed view to its original place. Decode the snapshot
+returned by `close`; never fall back to the old safe value. -/
+def restore (s : Heap) (p : Ptr) (repr : Repr T) :
+    Option (Located T repr.toLayout × Heap) := do
+  let b ← s.lookup p
+  guard (repr.size > 0)
+  let (data, s₁) ← s.close p
+  let x ← s₁.locate ⟨b.root, b.base⟩ repr.toLayout (← repr.decodeList data)
+  return (x, s₁)
 
 /-- Check the entire update before committing it. Shared views may not
 drop below their original depth, even if there are no other readers. -/
