@@ -1,4 +1,4 @@
-# Storage identity without a heap lookup on every safe read
+# A memory model for Rust references and raw pointers
 
 Much of the appeal of Aeneas is that we can reason about safe Rust code
 as functions on values. But two variables can hold the same value and
