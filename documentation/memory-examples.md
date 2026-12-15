@@ -1,0 +1,466 @@
+# Exercising the memory model
+
+These are executable, handwritten traces, not generated translations or
+universal proofs. The [example commands](memory-model.md#running-the-examples)
+run both pages.
+The examples use the public heap transitions, never edit the block table,
+and check complete outputs, including bytes outside the written region.
+
+```lean
+import Aeneas.Std.Heap.Model
+open Aeneas.Memory
+
+abbrev bytes := Repr.u8.toLayout.array
+def fill (n : Nat) (x : UInt8) := List.replicate n (Byte.data x)
+def ascii (x : String) := x.toUTF8.data.toList.map Byte.data
+
+def alloc (s : Heap) (a : Address) (l : Layout) (data : List Byte) := do
+  let (base, s₁) ← s.reserve a l
+  s₁.exposeBytes base .owned data
+
+def le (n x : Nat) : List Byte :=
+  (List.range n).map fun i => .data (UInt8.ofNat (x / 256^i))
+
+def number (data : List Byte) : Option Nat := do
+  let xs ← data.mapM Byte.numeric
+  return xs.foldr (fun x acc => x.toNat + 256 * acc) 0
+```
+
+## Successive raw pointers to the same place
+
+This is not copying a pointer. Return to safe code, change the value,
+then borrow again. Both pointers identify the same live byte, but only
+the second one can read it.
+
+```lean
+def successive : Option UInt8 := do
+  let (base, s₀) ← Heap.reserve {} 16 Repr.u8.toLayout
+  let x ← s₀.locate base Repr.u8.toLayout (7 : UInt8)
+  let (p, s₁) ← s₀.expose .exclusive Repr.u8 x #v[.data x.val] rfl
+  let s₂ ← s₁.write p Repr.u8 40 #v[.data 40] rfl
+  let (y, s₃) ← s₂.restore p Repr.u8
+  let z := { y with val := y.val + 2 }
+  let (q, s₄) ← s₃.expose .shared Repr.u8 z #v[.data z.val] rfl
+  guard (p.address == q.address && p.provenance != q.provenance)
+  guard (s₄.distance p q Repr.u8.toLayout == some 0)
+  guard (s₄.read p Repr.u8).isNone
+  let result ← s₄.read q Repr.u8
+  let (_, s₅) ← s₄.close q
+  let _ ← s₅.release base
+  return result
+
+#guard successive == some 42
+```
+
+## Zmij: one buffer, many returned slices
+
+Start with four uninitialized bytes. Write through a moving cursor, then
+measure against a new shared exposure and copy the returned slice before
+reuse. Compare every prefix against Lean's decimal printer, independently
+of the digit writer. The seven-call regression uses 21 distinct views at
+one address. After `255` then `7`, the slice contains `7`, while storage
+contains `755` followed by an uninitialized byte.
+
+```lean
+def decimal (s : Heap) (base : Ptr) (old : List Byte) (n : Nat) :
+    Option (List Byte × List Byte × Heap) := do
+  guard (n < 256)
+  let (p, s₁) ← s.exposeBytes base .exclusive old
+  let mut h := s₁
+  let mut cursor := p
+  for divisor in [100, 10, 1] do
+    if n ≥ divisor || divisor == 1 then
+      let digit := UInt8.ofNat (48 + n / divisor % 10)
+      h ← h.write cursor Repr.u8 digit #v[.data digit] rfl
+      cursor ← h.offset cursor 1
+  let (current, s₂) ← h.close p
+  let (origin, s₃) ← s₂.exposeBytes base .shared current
+  guard (s₃.read p Repr.u8).isNone
+  let len ← s₃.distance cursor origin Repr.u8.toLayout
+  guard (len ≥ 0)
+  let (_, s₄) ← s₃.close origin
+  let (slice, s₅) ← s₄.exposeBytes base .shared current
+  guard (p.address == base.address && origin.address == base.address && slice.address == base.address)
+  guard (s.blocks.size ≤ p.provenance ∧ p.provenance < origin.provenance ∧
+    origin.provenance < slice.provenance)
+  let s₆ ← s₅.share slice len.toNat
+  guard (s₆.exposeBytes base .exclusive current).isNone
+  let copy ← s₆.readBytes slice len.toNat
+  guard (copy == ascii (toString n))
+  let s₇ ← s₆.endShare slice len.toNat
+  let (_, s₈) ← s₇.close slice
+  return (copy, current, s₈)
+
+def reuse (values : List Nat) : Option (List (List Byte) × List Byte) := do
+  let (buf, s₀) ← Heap.reserve {} 256 (bytes 4)
+  let mut h := s₀
+  let mut data := List.replicate 4 Byte.uninit
+  let mut copies := []
+  for n in values do
+    let (copy, updated, next) ← decimal h buf data n
+    guard (updated == copy ++ data.drop copy.length)
+    copies := copy :: copies
+    data := updated
+    h := next
+  guard (h.blocks.size == 1 + 3 * values.length)
+  let _ ← h.release buf
+  return (copies.reverse, data)
+
+#guard reuse [255, 0] == some ([ascii "255", ascii "0"], ascii "055" ++ [.uninit])
+#guard reuse [0,9,10,99,100,255,7] == some
+  (["0","9","10","99","100","255","7"].map ascii, ascii "755" ++ [.uninit])
+#guard (reuse [0, 255, 10, 9, 99, 100]).isSome
+#guard (reuse (List.range 256).reverse).isSome
+```
+
+The table has stronger alignment than its elements. Copy the second
+pair as in Ryu, then write the sign **after** the digits. The overlapping
+case must lose the `1`, not the `+`.
+
+```lean
+def exponent (overlap : Bool) : Option (List Byte) := do
+  let table : Layout := ⟨4, ⟨2, 1, rfl⟩, by decide⟩
+  let (base, s₀) ← Heap.reserve {} 16 table
+  let (p, s₁) ← s₀.exposeBytes base .shared (ascii "0017")
+  let pair ← s₁.offset p 2
+  guard (pair.address.toNat % 2 == 0)
+  let (q, s₂) ← alloc s₁ 32 (bytes 5) (fill 5 165)
+  let start ← s₂.offset q (if overlap then 1 else 2)
+  let s₃ ← s₂.copyBytes pair start 2
+  let s₄ ← s₃.writeBytes q (ascii "e+")
+  s₄.readBytes q 5
+
+#guard exponent true == some (ascii "e+7" ++ fill 2 165)
+#guard exponent false == some (ascii "e+17" ++ fill 1 165)
+
+def localCopy (x : Nat) : Option (List Byte × List Byte) := do
+  let (p, s₀) ← alloc {} 16 Repr.pointer.toLayout (List.replicate 8 .uninit)
+  guard (number (← s₀.readBytes p 8)).isNone
+  let s₁ ← s₀.writeBytes p (le 8 x)
+  let (a, s₂) ← alloc s₁ 32 (bytes 10) (fill 10 165)
+  let (b, s₃) ← alloc s₂ 48 (bytes 7) (fill 7 90)
+  let s₄ ← s₃.writeBytes (← s₃.offset a 1) (le 8 x)
+  let s₅ ← s₄.copyBytes p (← s₄.offset b 1) 5
+  return (← s₅.readBytes a 10, ← s₅.readBytes b 7)
+
+#guard localCopy 0x0123456789abcdef == some
+  ([165,239,205,171,137,103,69,35,1,165].map Byte.data,
+   [90,239,205,171,137,103,90].map Byte.data)
+```
+
+## Box → raw → safe middle → raw subslice → safe → raw → Box
+
+Derive the safe place from the actual raw view. Suspend only the middle
+twelve bytes. The four-byte child starts at offset three **within** that
+slice. Check failure of early return, then write back in reverse order.
+
+```lean
+def nested : Option (List Byte) := do
+  let (outer, s₀) ← alloc {} 32 (bytes 16) (fill 16 1)
+  let p ← s₀.offset outer 2
+  let block ← s₀.lookup p 12
+  let old ← s₀.readBytes p 12
+  guard (old == fill 12 1)
+  let s₁ ← s₀.borrow p 12
+  let middle ← s₁.locate ⟨block.root, p.address⟩ (bytes 12) (fill 12 2)
+  let part ← s₁.project middle 3 (bytes 4) (fun xs => (xs.drop 3).take 4)
+  let (q, s₂) ← s₁.exposeBytes part.ptr .exclusive part.val
+  guard (s₂.readBytes p 1).isNone
+  guard (s₂.readBytes outer 2 == some (fill 2 1))
+  guard (s₂.endBorrow p middle.val).isNone
+  guard (s₂.dealloc outer).isNone
+  let s₃ ← s₂.writeBytes q (fill 4 3)
+  let (child, s₄) ← s₃.close q
+  let updated := middle.val.take 3 ++ child ++ (middle.val.drop 7).take 3 ++ fill 2 4
+  let s₅ ← s₄.endBorrow p updated
+  guard (s₅.endBorrow p updated).isNone
+  guard (s₅.readBytes p 12 == some updated)
+  let (box, s₆) ← s₅.close outer
+  let _ ← s₆.release ⟨block.root, outer.address⟩
+  return box
+
+#guard nested == some ([1,1,2,2,2,3,3,3,3,2,2,2,4,4,1,1].map Byte.data)
+```
+
+## In place or distinct
+
+The kernel uses the same operations in both modes. The wrapper supplies
+one exclusive view twice, or a reader and a disjoint writer. Equality or
+disjointness is a **kernel precondition**: the heap permits individual
+accesses to partially overlapping ranges within one writable view.
+Use explicit little-endian word operations, not assumed `Repr` instances.
+
+```lean
+def row : Layout := ⟨64, ⟨32, 5, rfl⟩, by decide⟩
+def words (xs : List Nat) := xs.flatMap (le 4)
+def row15 (n : Nat) := words (List.replicate 15 n ++ [0])
+
+def scale (s : Heap) (src dst : Ptr) (count k : Nat) : Option Heap := do
+  if count == 0 then return s
+  let a := src.address.toNat
+  let b := dst.address.toNat
+  let alignment := if count == 1 then 4 else 32
+  guard (a % alignment = 0 ∧ b % alignment = 0)
+  guard (src = dst ∨ a + 4 * count ≤ b ∨ b + 4 * count ≤ a)
+  let mut h := s
+  for i in [:count] do
+    let x ← number (← h.readBytes (← h.offset src (4*i : Nat)) 4)
+    h ← h.writeBytes (← h.offset dst (4*i : Nat)) (le 4 (k*x))
+  return h
+
+def rows (inPlace : Bool) : Option (List Byte) := do
+  let input := row15 1 ++ row15 4 ++ row15 7
+  let layout := row.array 3
+  let (base, s₀) ← Heap.reserve {} 32 layout
+  let (src, s₁) ← s₀.exposeBytes base (if inPlace then .exclusive else .shared) input
+  let (dst, s₂) ← if inPlace then pure (src, s₁) else
+    alloc s₁ 224 layout (fill layout.size 0)
+  let mut h := s₂
+  for (k, r) in [2, 0, 4294967295].zipIdx do
+    let off : Int := Int.ofNat (r * row.size)
+    h ← scale h (← h.offset src off) (← h.offset dst off) 16 k
+  if !inPlace then guard (h.readBytes src layout.size == some input)
+  let (out, _) ← h.close dst
+  return out
+
+#guard rows true == some (row15 2 ++ row15 0 ++ row15 4294967289)
+#guard rows false == rows true
+#guard (scale {} ⟨0, 0⟩ ⟨0, 0⟩ 0 7).isSome
+
+def scalar (x k : Nat) : Option Bool := do
+  let (p, s₀) ← alloc {} 4 (bytes 4) (le 4 x)
+  let (q, s₁) ← alloc s₀ 8 (bytes 4) (fill 4 91)
+  let s₂ ← scale s₁ p q 1 k
+  guard (s₂.readBytes p 4 == some (le 4 x))
+  let s₃ ← scale s₂ p p 1 k
+  let expected := some (x*k % 2^32)
+  return number (← s₃.readBytes p 4) == expected && number (← s₃.readBytes q 4) == expected
+
+#guard [0,1,17,4294967295,2147483648].all fun x =>
+  [0,1,2,19,4294967295].all fun k => scalar x k == some true
+
+def framed : Option (List Byte) := do
+  let (p, s₀) ← alloc {} 32 (row.array 4) (row15 91 ++ row15 2 ++ row15 0 ++ row15 93)
+  let src ← s₀.offset p 64
+  let dst ← s₀.offset p 128
+  guard (scale s₀ src (← s₀.offset src 32) 16 7).isNone
+  let s₁ ← scale s₀ src dst 16 7
+  let s₂ ← scale s₁ dst dst 16 3
+  let current ← s₂.readBytes dst 64
+  let s₃ ← s₂.borrow dst 64
+  guard (s₃.readBytes dst 4).isNone
+  let values ← (List.range 16).mapM fun i => number ((current.drop (4*i)).take 4)
+  let s₄ ← s₃.endBorrow dst (words (values.map (2 * ·)))
+  guard ((← number (← s₄.readBytes dst 4)) == 84)
+  return (← s₄.close p).1
+
+#guard framed == some (row15 91 ++ row15 2 ++ row15 84 ++ row15 93)
+```
+
+The flat matrix loan spans both rows. Here each row has thirteen logical
+elements and **three initialized lanes**, not three uninitialized holes.
+The raw caller observes `[1][12]` only after the backward update.
+
+```lean
+def matrix : Option (Nat × List Byte) := do
+  let lanes := List.replicate 13 5 ++ [0,0,0] ++ List.replicate 13 7 ++ [0,0,0]
+  let (p, s₀) ← alloc {} 32 (row.array 2) (words lanes)
+  let data ← s₀.readBytes p 128
+  let s₁ ← s₀.borrow p 128
+  let selected ← s₁.offset p (64 + 4*12)
+  guard (s₁.readBytes selected 4).isNone
+  let xs ← (List.range 32).mapM fun i => number ((data.drop (4*i)).take 4)
+  let s₂ ← s₁.endBorrow p (words (xs.map (17 * ·)))
+  let observed ← number (← s₂.readBytes selected 4)
+  return (observed, (← s₂.close p).1)
+
+#guard matrix == some (119, words
+  (List.replicate 13 85 ++ [0,0,0] ++ List.replicate 13 119 ++ [0,0,0]))
+```
+
+## A circular doubly linked list
+
+Each `repr(C)` node occupies 24 bytes: two eight-byte links, a `u32`
+payload, and four bytes of trailing padding. Start at `init`: the null
+placeholders of the Rust constructor are overwritten without a read.
+Read and replace whole nodes. In the singleton case the two neighbors
+are the same node, so the second update must see the first.
+
+```lean
+structure Node where
+  prev : Ptr
+  next : Ptr
+  value : Nat
+
+def putNode (s : Heap) (p : Ptr) (n : Node) : Option Heap :=
+  s.writeBytes p ((Repr.pointerEncoding n.prev).toList ++
+    (Repr.pointerEncoding n.next).toList ++ le 4 n.value ++ List.replicate 4 .uninit)
+
+def getNode (s : Heap) (p : Ptr) : Option Node := do
+  let data ← s.readBytes p 24
+  let prev ← Repr.pointer.decodeList (data.take 8)
+  let next ← Repr.pointer.decodeList ((data.drop 8).take 8)
+  let value ← number ((data.drop 16).take 4)
+  return ⟨prev, next, value⟩
+
+def newNode (s : Heap) (a : Address) (v : Nat) : Option (Ptr × Heap) := do
+  let (p, s₁) ← alloc s a (Repr.pointer.toLayout.array 3) (List.replicate 24 .uninit)
+  return (p, ← putNode s₁ p ⟨p, p, v⟩)
+
+def insertAfter (s : Heap) (left p : Ptr) : Option Heap := do
+  let l ← getNode s left
+  let n ← getNode s p
+  let s₁ ← putNode s p ⟨left, l.next, n.value⟩
+  let s₂ ← putNode s₁ left { (← getNode s₁ left) with next := p }
+  putNode s₂ l.next { (← getNode s₂ l.next) with prev := p }
+
+def unlink (s : Heap) (p : Ptr) : Option Heap := do
+  let n ← getNode s p
+  let s₁ ← putNode s n.prev { (← getNode s n.prev) with next := n.next }
+  let s₂ ← putNode s₁ n.next { (← getNode s₁ n.next) with prev := n.prev }
+  putNode s₂ p ⟨p, p, n.value⟩
+
+def walk (s : Heap) (root : Ptr) (count : Nat) (step : Node → Ptr) :
+    Option (List Nat) := do
+  let mut cursor := root
+  let mut values := []
+  for _ in [:count] do
+    cursor := step (← getNode s cursor)
+    guard (cursor != root)
+    values := (← getNode s cursor).value :: values
+  guard (step (← getNode s cursor) == root)
+  return values.reverse
+
+def ring : Option (List Nat) := do
+  let (root, s₀) ← newNode {} 32 0
+  let (a, s₁) ← newNode s₀ 64 11
+  let (b, s₂) ← newNode s₁ 96 22
+  let (c, s₃) ← newNode s₂ 128 33
+  let s₄ ← insertAfter s₃ root a
+  guard (walk s₄ root 1 Node.prev == some [11])
+  let s₅ ← insertAfter s₄ a c
+  let s₆ ← insertAfter s₅ a b
+  guard (walk s₆ root 3 Node.next == some [11,22,33])
+  guard (walk s₆ root 3 Node.prev == some [33,22,11])
+  let s₇ ← unlink s₆ b
+  guard (walk s₇ b 0 Node.next == some [])
+  guard (walk s₇ b 0 Node.prev == some [])
+  let mut h ← (← unlink s₇ b).dealloc b
+  guard (getNode h b).isNone
+  guard (h.dealloc b).isNone
+  guard (walk h root 2 Node.prev == some [33,11])
+  let mut popped := []
+  for _ in [:2] do
+    let p := (← getNode h root).next
+    h ← unlink h p
+    popped := (← getNode h p).value :: popped
+    h ← h.dealloc p
+  guard (walk h root 0 Node.next == some [])
+  guard (walk h root 0 Node.prev == some [])
+  let final ← h.dealloc root
+  guard ([root,a,b,c].all fun p => (final.lookup p).isNone)
+  return popped.reverse
+
+#guard ring == some [11,33]
+```
+
+## Other boundaries
+
+The empty loan at one-past touches no byte. A shared loan on the left
+blocks a write there but not a write on the right. Return the siblings
+separately and check an unrelated allocation.
+
+```lean
+def siblings : Option (List Byte × UInt8) := do
+  let (base, s₀) ← Heap.reserve {} 16 (bytes 4)
+  let (other, s₁) ← alloc s₀ 20 (bytes 1) (fill 1 0)
+  let (l, s₂) ← s₁.exposeBytes base .exclusive [.data 1, .data 2]
+  let (r, s₃) ← s₂.exposeBytes (← s₂.offset base 2) .exclusive [.data 3, .data 4]
+  let stop ← s₃.offset r 2
+  guard (stop.address == other.address && (s₃.distance stop other Repr.u8.toLayout).isNone)
+  guard (s₃.distance l stop Repr.u8.toLayout == some (-4))
+  let s₄ ← (← s₃.share l 2).share stop 0
+  guard (s₄.writeBytes l (fill 1 10)).isNone
+  let s₅ ← s₄.writeBytes (← s₄.offset r 1) (fill 1 20)
+  let s₆ ← (← s₅.endShare stop 0).endShare l 2
+  let s₇ ← (← s₆.writeBytes l (fill 1 10)).writeBytes other (fill 1 99)
+  let (left, s₈) ← s₇.close l
+  let (right, s₉) ← s₈.close r
+  return (left ++ right, ← s₉.read other Repr.u8)
+
+#guard siblings == some ([10,2,3,20].map Byte.data, 99)
+```
+
+Copy a stored pointer before and after deallocation. Reading its address
+as an integer does not destroy its lanes. Reusing the address does not
+make the copy usable again.
+
+```lean
+def saved : Option Bool := do
+  let (p, s₀) ← alloc {} 16 (bytes 4) (le 4 7)
+  let (slot, s₁) ← alloc s₀ 32 (Repr.pointer.toLayout.array 2) (List.replicate 16 .uninit)
+  let dst ← s₁.offset slot 8
+  let s₂ ← s₁.write slot Repr.pointer p (Repr.pointerEncoding p) rfl
+  guard (number (← s₂.readBytes slot 8) == some p.address.toNat)
+  let s₃ ← s₂.copyBytes slot dst 8
+  let alias ← s₃.read dst Repr.pointer
+  let s₄ ← s₃.writeBytes alias (le 4 41)
+  guard (s₄.readBytes p 4 == some (le 4 41))
+  let s₅ ← (← s₄.dealloc p).writeBytes dst (fill 8 0)
+  let (fresh, s₆) ← alloc s₅ 16 (bytes 4) (le 4 99)
+  let s₇ ← s₆.copyBytes slot dst 8
+  let old ← s₇.read dst Repr.pointer
+  return old == p && old.address == fresh.address && (s₇.readBytes old 4).isNone
+
+#guard saved == some true
+
+def padding : Option (List Byte) := do
+  let (p, s₀) ← alloc {} 16 (bytes 4) (List.replicate 4 .uninit)
+  let q ← s₀.offset p 2
+  let s₁ ← s₀.writeBytes p (fill 1 42)
+  let s₂ ← s₁.copyBytes p q 2
+  guard (s₂.readBytes q 2 == some [.data 42, .uninit])
+  let s₃ ← s₂.writeBytes p (fill 2 0)
+  let s₄ ← (← s₃.swapBytes p p 2).swapBytes p q 2
+  guard (s₄.read (← s₄.offset p 1) Repr.u8).isNone
+  return (← s₄.close p).1
+
+#guard padding == some [.data 42, .uninit, .data 0, .data 0]
+```
+
+## Where the checks stop
+
+A parent cannot resume while its child has raw access, as shown in
+`nested`. But if the child itself lends out **all** its bytes, neither
+view has raw permissions. The table no longer distinguishes the following
+wrong return order from a legitimate one. This is a diagnostic, not a
+valid Rust execution or a desired guarantee.
+
+```lean
+def returnOrder : Option (Bool × UInt8) := do
+  let (base, s₀) ← Heap.reserve {} 16 (bytes 1)
+  let (p, s₁) ← s₀.exposeBytes base .exclusive (fill 1 7)
+  let s₂ ← s₁.borrow p 1
+  let (q, s₃) ← s₂.exposeBytes base .exclusive (fill 1 7)
+  guard (s₃.endBorrow p (fill 1 7)).isNone
+  let s₄ ← s₃.borrow q 1
+  let early := (s₄.endBorrow p (fill 1 7)).isSome
+  let s₅ ← s₄.endBorrow q (fill 1 42)
+  let (current, s₆) ← s₅.close q
+  let s₇ ← s₆.endBorrow p current
+  let (updated, _) ← s₇.restore p Repr.u8
+  return (early, updated.val)
+
+#guard returnOrder == some (true, 42)
+```
+
+The caller must retain the matching backward continuation and invoke
+it in order. Enforcing that property inside the model would require
+tracking which suspended loan authorizes each child; a test for overlapping
+active writers is insufficient.
+
+These traces test storage, not the correctness of target-specific codecs,
+allocator failure, destructor scheduling, or the translation of safe loans.
+In particular, integer helpers here do not establish `Repr` laws, and the
+traces make no claim about typed zero-sized operations or reconstruction
+of a pointer from integer bytes.

@@ -8,6 +8,9 @@ This is a standalone Lean model, not a change to Aeneas extraction, its
 `Result` monad or the current Rust library models. The Lean examples below
 are handwritten counterparts of the Rust examples. They run against the
 model; they are not a proof that the compiler produces these translations.
+See [longer executable examples](memory-examples.md) for the reusable
+formatter, nested mutable views, in-place and disjoint kernels, and a
+circular doubly linked list.
 
 Compared with the [earlier byte heap](https://github.com/AeneasVerif/aeneas/pull/1548),
 the model uses one untyped `Ptr`, one checked update on byte ranges, and a
@@ -335,10 +338,11 @@ mkdir -p "$out/Aeneas/Std/Heap"
 for name in Repr Model; do
   lean -o "$out/Aeneas/Std/Heap/$name.olean" "Aeneas/Std/Heap/$name.lean"
 done
-doc=../../documentation/memory-model.md
-awk '/^```lean$/{p=1;next} /^```$/{p=0} p' "$doc" > "$out/Examples.lean"
-awk '/^```rust$/{p=1;next} /^```$/{p=0} p' "$doc" > "$out/examples.rs"
-lean "$out/Examples.lean"
+for doc in ../../documentation/memory-model.md ../../documentation/memory-examples.md; do
+  awk '/^```lean$/{p=1;next} /^```$/{p=0} p' "$doc" > "$out/Examples.lean"
+  lean "$out/Examples.lean"
+done
+awk '/^```rust$/{p=1;next} /^```$/{p=0} p' ../../documentation/memory-model.md > "$out/examples.rs"
 rustc --edition=2021 --test "$out/examples.rs" -o "$out/examples"
 "$out/examples"
 ```
