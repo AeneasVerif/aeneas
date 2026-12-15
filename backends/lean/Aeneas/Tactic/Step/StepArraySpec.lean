@@ -145,7 +145,7 @@ def const_array : Array U32 8#usize := Array.make 8#usize [
 
 step_array_spec (name := const_array_spec) const_array[i]!
   { x => x.val = i.val }
-  by native_decide -- The tactic to prove the proof obligation (expressed in terms of `Array.allIdx`)
+  by simp [const_array, Array.allIdx, U32.max_eq] -- The tactic to prove the proof obligation (expressed in terms of `Array.allIdx`)
 
 end Tests
 
