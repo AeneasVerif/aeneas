@@ -106,4 +106,33 @@ example : stateful ⦃ a => ∀ j (hj : j < a.val.length), (a.val[j]).val = (j +
     (fun j (v : U32) => v.val = (j + 1) * 100 + j) by (intro i g hi hg; step*)
   solve_by_elim
 
+/-! ## Universe-polymorphic closures: `F` and `T` in independent universes
+
+A closure capturing state in `Type u` (or `Type (max u v)`) while returning elements in `Type v`
+must not force `u = v` or produce `Type (max u v)` on both parameters (which triggers
+`linter.checkUnivs` on Lean 4.37). -/
+
+def poly_from_fn {Q : Type u} {M : Type v}
+    (f : Q → Usize → Result M) (q : Q) : Result (Array M 2#usize) :=
+  let inst : core.ops.function.FnMut Q Usize M := {
+    FnOnceInst := { call_once := f }
+    call_mut := fun q i => Std.bind (f q i) fun m => ok (m, q)
+  }
+  core.array.from_fn 2#usize inst q
+
+def poly_nested_from_fn {Q : Type u} {M : Type v}
+    (f : Q → Usize → Result M) (g : Q → Array M 2#usize → Usize → Result M) (q : Q) :
+    Result Q :=
+  let inst1 : core.ops.function.FnMut Q Usize M := {
+    FnOnceInst := { call_once := f }
+    call_mut := fun q i => Std.bind (f q i) fun m => ok (m, q)
+  }
+  let inst2 : core.ops.function.FnMut (Q × Array M 2#usize) Usize M := {
+    FnOnceInst := { call_once := fun (q, arr) i => g q arr i }
+    call_mut := fun (q, arr) i => Std.bind (g q arr i) fun m => ok (m, (q, arr))
+  }
+  Std.bind (core.array.from_fn 2#usize inst1 q) fun lvl1 =>
+    Std.bind (core.array.from_fn 2#usize inst2 (q, lvl1)) fun _ =>
+      ok q
+
 end array_from_fn
