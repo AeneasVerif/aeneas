@@ -283,6 +283,15 @@ let compute_expanded_symbolic_non_builtin_adt_value (span : Meta.span)
   let def = ctx_lookup_type_decl span ctx def_id in
   [%sanity_check] span
     (List.length generics.regions = List.length def.generics.regions);
+  (* We can't expand a value of an opaque type: we don't know its fields *)
+  (match def.kind with
+  | Opaque ->
+      [%craise] span
+        ("Can not access the fields of a value of type '"
+        ^ name_to_string ctx def.item_meta.name
+        ^ "' because this type is opaque (it may have been marked as opaque, \
+           or it may come from another crate and have private fields)")
+  | _ -> ());
   (* Retrieve, for every variant, the list of its instantiated field types *)
   let variants_fields_types =
     Substitute.type_decl_get_instantiated_variants_fields_types span def
