@@ -188,8 +188,8 @@ def twice : Option (Int × UInt8 × Int × List Byte) := do
 
 The first view is retired. Its cursor can still participate in subtraction
 because both views belong to one live allocation. It cannot authorize a
-read. Address equality alone would be too weak: one allocation's end may
-equal another's start.
+read. Equal addresses alone do not establish a common allocation: one
+allocation's end may equal another's start.
 
 ## What the model checks
 
@@ -201,7 +201,7 @@ layout. Three questions have deliberately different answers:
 | Question | Evidence |
 |---|---|
 | Do two thin pointers compare equal? | Same numerical address. |
-| Can we subtract them? | Same live root, in bounds or one-past, exact multiple of a positive stride. |
+| Does `Heap.distance` succeed? | Same live root, in bounds or one-past, exact multiple of a positive stride. |
 | Can we read or write? | Active view, sufficient range, the access's alignment and per-byte permission; typed reads also require a successful decode. |
 
 A root reserves a range without storing its contents. `locate` pairs a
@@ -302,6 +302,7 @@ interface, independently of how the compiler implements it.
 | A matching `Repr T` at typed byte boundaries, with the target's validity, initialization and provenance rules. Carry exact snapshots where a value forgets observable bytes. | A codec's Lean laws do not establish Rust layout fidelity. Unaligned access never justifies an unaligned safe reference. |
 | One reservation per live addressable storage instance. Preserve it through assignment, reborrowing, joins, calls, loops and backward updates; project within it. Distinguish fresh locals and copies from aliases. | Equal values need not occupy the same place. Repeated observations must not choose new storage. Raw pointer copies retain the same view. |
 | The correct access mode, operation order and matching return at the end of each loan. Suspend inaccessible safe values, close children before parents and propagate current contents exactly once. | `Located` is not linear. The heap checks conflicts, not the provenance of a supplied safe snapshot or the lexical authority to restore it. |
+| Derive each child from its actual parent, within its range and permissions. Never synthesize a view ID from an address or a table index. | A root identifies storage, not authority over all of it. `exposeBytes` checks allocation bounds, not which suspended loan authorized the exposure. |
 | Ownership and lifetime events, including actual drop. Only the owner can request `.owned` or `release`; a field at offset zero does not inherit ownership. | Bounds alone cannot distinguish a full-sized field from an owner, nor a Box move from deallocation. |
 
 For example, after `projectedWrite` restores `42`, Lean still has the old
@@ -316,6 +317,18 @@ by itself evidence of Rust undefined behavior. A semantics that chooses
 placements and encodings must account for all admissible choices and show
 that feasible executions exist. An inconsistent placement is not permission
 to discard a run as allocator failure.
+
+Two distinctions matter when mapping these operations to Rust:
+
+- `Heap.distance` is stricter than [`offset_from`](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset_from).
+  For non-zero-sized elements, Rust permits **equal addresses** even
+  without a common allocation. Likewise, a zero-byte
+  [`offset`](https://doc.rust-lang.org/std/primitive.pointer.html#method.offset)
+  need not consult a live allocation. Neither exception grants access.
+- A new pointer need not mean a new view. Repeated
+  [`Vec::as_mut_ptr`](https://doc.rust-lang.org/std/vec/struct.Vec.html#method.as_mut_ptr)
+  calls can leave both pointers usable. Keep a common active view in that
+  case; retiring it on the second call would incorrectly revoke the first.
 
 The model fixes 64-bit little-endian thin pointers. Typed zero-sized
 accesses, exposed-provenance reconstruction, arbitrary allocator layouts,
@@ -346,3 +359,20 @@ awk '/^```rust$/{p=1;next} /^```$/{p=0} p' ../../documentation/memory-model.md >
 rustc --edition=2021 --test "$out/examples.rs" -o "$out/examples"
 "$out/examples"
 ```
+
+## Open design questions
+
+1. **Who enforces loan return order?** The heap checks byte permissions;
+   the translation must pair each loan with its backward continuation.
+   [A fully suspended child](memory-examples.md#where-the-checks-stop)
+   shows why checking for conflicting accesses alone is insufficient.
+   Should the heap also record which loan authorized each child, and
+   check the range and permissions it inherits?
+2. **Who prevents stale snapshots?** Returning current bytes keeps ordinary
+   safe updates functional, but does not invalidate old Lean values. Is a
+   translation invariant enough, or should the model track which version
+   of a place may next be exposed?
+3. **What must generic code carry?** We pass `Layout` for placement and
+   stride, and require `Repr T` only at typed byte boundaries. Are separate
+   field offsets and projection functions sufficient, or should their
+   agreement with the enclosing representation be part of the interface?
