@@ -358,12 +358,22 @@ the [Rust provenance rules](https://doc.rust-lang.org/std/ptr/index.html#provena
 forbid growing permissions by derivation. The translation and its proofs
 must establish the following conditions.
 
+Rust already checks ordinary safe reborrows, including inside `unsafe`
+blocks. For example, `let q = &mut *p; *q = 42; *p += 1;` can resume
+`p: &mut u8` after the last use of `q`, without waiting for the closing
+brace. In a compile-only comparison, `rustc` rejected `*p = 1; *q`
+after either `let q = &mut *p;` or `let q = &*p;` (E0506). With
+`p: *mut u8`, it accepted `let q = unsafe { &*p }; unsafe { *p = 1 }; *q`.
+That last fragment must **not** be run: it writes through an alias while
+the shared reference is live. Compilation does not discharge the
+[unsafe caller's obligations](https://doc.rust-lang.org/reference/unsafe-keyword.html#unsafe-blocks).
+
 | The translation supplies | Why the heap cannot infer it |
 |---|---|
 | The target `Layout` at each storage reservation, projection and typed pointer calculation. Pass it for abstract types through generic calls and trait dispatch. Supply field offsets, slice lengths and element strides from that same layout. | A Lean value does not determine its Rust size, padding, field order or alignment. `Layout.array` uses the padded element size. |
 | A matching `Repr T` at typed byte boundaries, with the target's validity, initialization and provenance rules. Carry exact snapshots where a value forgets observable bytes. | A codec's Lean laws do not establish Rust layout fidelity. Unaligned access never justifies an unaligned safe reference. |
 | One reservation per live addressable storage instance. Preserve it through assignment, reborrowing, joins, calls, loops and backward updates; project within it. Distinguish fresh locals and copies from aliases. | Equal values need not occupy the same place. Repeated observations must not choose new storage. Raw pointer copies retain the same view. |
-| The correct access mode, operation order and matching return at the end of each loan. Suspend inaccessible safe values, close children before parents and propagate current contents exactly once. | `Located` is not linear. The heap checks conflicts, not the provenance of a supplied safe snapshot or the lexical authority to restore it. |
+| The correct access mode, operation order and matching return at the end of each loan. Suspend inaccessible safe values, close children before parents and propagate current contents exactly once. | `Located` is not linear. The heap checks conflicts, not the provenance of a supplied safe snapshot or the authority to restore it. |
 | Derive each child from its actual parent, within its range and permissions. Never synthesize a view ID from an address or a table index. | A root identifies storage, not authority over all of it. `exposeBytes` checks allocation bounds, not which suspended loan authorized the exposure. |
 | Ownership and lifetime events, including actual drop. Only the owner can request `.owned` or `release`; a field at offset zero does not inherit ownership. | Bounds alone cannot distinguish a full-sized field from an owner, nor a Box move from deallocation. |
 
@@ -375,6 +385,17 @@ after its descendants, without imposing an order on disjoint siblings.
 Respect read-only storage and [reference liveness](https://doc.rust-lang.org/reference/behavior-considered-undefined.html#r-undefined.alias)
 even when no raw view is active. Keeping this obligation with the backward
 functions avoids duplicating the borrow structure in the byte heap.
+
+**What can `@[step]` establish?** In a [one-byte experiment](memory-examples.md#composing-loan-contracts),
+four contracts compose for arbitrary byte values without a heap loan tree.
+The caller gets the child's updated byte, cannot write through the shared
+view while lent, and can write after return. This works because the
+program fixes the derivation and order, and the contracts describe each
+intermediate state. A theorem about final values alone would miss an
+illegal intermediate access. The translation must preserve safe loan
+boundaries and thread the current state; proofs for unsafe operations
+must establish authority, bounds, alignment, liveness and validity at
+each use. `step` applies those theorems; it is not itself a borrow checker.
 
 For example, after `projectedWrite` restores `42`, Lean still has the old
 `second` containing `7`. Re-exposing that stale value with a fresh encoding
@@ -428,14 +449,24 @@ rustc --edition=2021 --test "$out/examples.rs" -o "$out/examples"
 "$out/examples"
 ```
 
+For the optional contract proof, also build the tactic and model in the
+same Lake environment (from `backends/lean`, in a fresh shell):
+
+```sh
+lake build Aeneas.Tactic.Step Aeneas.Std.WP Aeneas.Std.Heap.Model
+awk '/^```lean step$/{p=1;next} /^```$/{p=0} p' ../../documentation/memory-examples.md |
+  lake env lean --stdin
+```
+
 ## Open design questions
 
 1. **Who enforces loan return order?** The heap checks byte permissions;
    the translation must pair each loan with its backward continuation.
    [A fully suspended child](memory-examples.md#where-the-checks-stop)
    shows why checking for conflicting accesses alone is insufficient.
-   Should the heap also record which loan authorized each child, and
-   check the range and permissions it inherits?
+   Can contracts for arbitrary subranges, escaping aliases and disjoint
+   siblings still enforce this discipline using only the translation's
+   loan information? Add heap bookkeeping only if that proves insufficient.
 2. **Who prevents stale snapshots?** Returning current bytes keeps ordinary
    safe updates functional, but does not invalidate old Lean values. Is a
    translation invariant enough, or should the model track which version

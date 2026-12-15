@@ -1,9 +1,9 @@
 # Exercising the memory model
 
-These are executable, handwritten traces, not generated translations or
-universal proofs. The [example commands](memory-model.md#running-the-examples)
-run both pages.
-The examples use the public heap transitions, never edit the block table,
+These are executable, handwritten traces, not generated translations.
+The final section also proves contracts for one fixed storage shape.
+The [example commands](memory-model.md#running-the-examples) run both pages.
+The programs use the public heap transitions, never edit the block table,
 and check complete outputs, including bytes outside the written region.
 
 ```lean
@@ -535,25 +535,33 @@ def widenedChild : Option Bool := do
 A parent cannot resume while its child has raw access, as shown in
 `nested`. But if the child itself lends out **all** its bytes, neither
 view has raw permissions. The table no longer distinguishes the following
-wrong return order from a legitimate one. The second result shows the
-correct return order propagating `42` through both levels.
+wrong return order from a legitimate one. What matters is **later use**,
+not lexical scope. In the first branch the parent writes `9`, closes,
+and the still-outstanding child returns `42` for the same byte. Both
+observations succeed. In the second branch the child finishes first
+and the parent receives `42`.
 
 ```lean
-def returnOrder : Option (Bool × UInt8) := do
+def returnOrder : Option (UInt8 × UInt8 × UInt8) := do
   let (base, s₀) ← Heap.reserve {} 16 (bytes 1)
   let (p, s₁) ← s₀.exposeBytes base .exclusive (fill 1 7)
   let s₂ ← s₁.borrow p 1
   let (q, s₃) ← s₂.exposeBytes base .exclusive (fill 1 7)
   guard (s₃.endBorrow p (fill 1 7)).isNone
   let s₄ ← s₃.borrow q 1
-  let early := (s₄.endBorrow p (fill 1 7)).isSome
+  let early ← s₄.endBorrow p (fill 1 7)
+  let changed ← early.writeBytes p (fill 1 9)
+  let (parent, closed) ← changed.restore p Repr.u8
+  let late ← closed.endBorrow q (fill 1 42)
+  let (child, _) ← late.restore q Repr.u8
+
   let s₅ ← s₄.endBorrow q (fill 1 42)
   let (current, s₆) ← s₅.close q
   let s₇ ← s₆.endBorrow p current
   let (updated, _) ← s₇.restore p Repr.u8
-  return (early, updated.val)
+  return (parent.val, child.val, updated.val)
 
-#guard returnOrder == some (true, 42)
+#guard returnOrder == some (9, 42, 42)
 ```
 
 The caller must retain the matching backward continuation and invoke
@@ -566,3 +574,135 @@ allocator failure, destructor scheduling, or the translation of safe loans.
 In particular, integer helpers here do not establish `Repr` laws, and the
 traces make no claim about typed zero-sized operations or reconstruction
 of a pointer from integer bytes.
+
+## Composing loan contracts
+
+This optional, standalone block uses Aeneas's `step` tactic. Fix the
+geometry (one byte at address 16), but quantify over the initial byte
+and both writes. The three block descriptions below specify **expected**
+states; the program obtains its pointers and states from heap operations.
+`checked` treats rejection as failure for this experiment only.
+
+```lean step
+import Aeneas.Std.Heap.Model
+import Aeneas.Tactic.Step
+import Aeneas.Std.WP
+
+open Aeneas Aeneas.Std Result
+namespace Aeneas.Memory.LoanExample
+
+def checked {α : Type} : Option α → Result α
+  | some x => .ok x
+  | none => .fail .undef
+
+def block (status : Status) : Block := ⟨0, 16, 1, status⟩
+def root := block (.storage true)
+def live (x : UInt8) (depth : Nat) :=
+  block (.active .exclusive [.shared depth (.data x)])
+def parent : Ptr := ⟨some 1, 16⟩
+def child : Ptr := ⟨some 2, 16⟩
+def suspended (x : UInt8) : Heap :=
+  ⟨#[root, block (.active .exclusive [.borrowed]), live x 0]⟩
+def resumed (x : UInt8) (depth : Nat) : Heap :=
+  ⟨#[root, live x depth, block .retired]⟩
+
+def enter (x : UInt8) : Result (Ptr × Ptr × Heap) := checked do
+  let (base, s₀) ← Heap.reserve {} 16 Aeneas.Memory.Repr.u8.toLayout
+  let (p, s₁) ← s₀.exposeBytes base .exclusive [.data x]
+  let data ← s₁.readBytes p 1
+  let s₂ ← s₁.borrow p 1
+  let (q, s₃) ← s₂.exposeBytes base .exclusive data
+  return (p, q, s₃)
+
+@[step]
+theorem enter.spec (x : UInt8) :
+    enter x ⦃ p q s₁ => p = parent ∧ q = child ∧ s₁ = suspended x ⦄ := by
+  have hr : Heap.reserve {} 16 Aeneas.Memory.Repr.u8.toLayout =
+      some (⟨some 0, 16⟩, ⟨#[root]⟩) := by
+    simp [Heap.reserve, Aeneas.Memory.Repr.u8, root, block]
+  unfold enter
+  rw [hr]
+  change Result.ok (parent, child, suspended x) ⦃ p q s₁ =>
+    p = parent ∧ q = child ∧ s₁ = suspended x ⦄
+  simp
+
+theorem blocked (x y : UInt8) :
+    (suspended x).endBorrow parent [.data y] = none ∧
+    (suspended x).writeBytes (child.withAddr 17) [.data y] = none ∧
+    (resumed x 0).endBorrow parent [.data y] = none ∧
+    (resumed x 0).endShare parent 1 = none := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+def writeBack (p q : Ptr) (s₀ : Heap) (y : UInt8) : Result Heap := checked do
+  let s₁ ← s₀.writeBytes q [.data y]
+  let (current, s₂) ← s₁.close q
+  s₂.endBorrow p current
+
+@[step]
+theorem writeBack.spec (x y : UInt8) :
+    writeBack parent child (suspended x) y ⦃ s₁ =>
+      s₁ = resumed y 0 ⦄ := by
+  change Result.ok (resumed y 0) ⦃ s₁ => s₁ = resumed y 0 ⦄
+  simp
+
+def lend (p : Ptr) (s₀ : Heap) : Result (List Byte × Heap) := checked do
+  let s₁ ← s₀.share p 1
+  return (← s₁.readBytes p 1, s₁)
+
+@[step]
+theorem lend.spec (y : UInt8) :
+    lend parent (resumed y 0) ⦃ data s₁ =>
+      data = [Byte.data y] ∧ s₁ = resumed y 1 ∧
+      ∀ z : UInt8, s₁.writeBytes parent [.data z] = none ⦄ := by
+  change Result.ok ([Byte.data y], resumed y 1) ⦃ data s₁ =>
+    data = [Byte.data y] ∧ s₁ = resumed y 1 ∧
+    ∀ z : UInt8, s₁.writeBytes parent [.data z] = none ⦄
+  simp only [WP.spec_ok]
+  exact ⟨rfl, rfl, fun _ => rfl⟩
+
+def finish (p : Ptr) (s₀ : Heap) (z : UInt8) : Result Heap := checked do
+  let s₁ ← s₀.endShare p 1
+  s₁.writeBytes p [.data z]
+
+@[step]
+theorem finish.spec (y z : UInt8) :
+    finish parent (resumed y 1) z ⦃ s₁ => s₁ = resumed z 0 ⦄ := by
+  change Result.ok (resumed z 0) ⦃ s₁ => s₁ = resumed z 0 ⦄
+  simp
+
+def caller (x y z : UInt8) : Result (List Byte × Heap) := do
+  let (p, q, s₁) ← enter x
+  let s₂ ← writeBack p q s₁ y
+  let (copy, s₃) ← lend p s₂
+  let s₄ ← finish p s₃ z
+  ok (copy, s₄)
+
+theorem caller.spec (x y z : UInt8) :
+    caller x y z ⦃ copy s₁ => copy = [Byte.data y] ∧ s₁ = resumed z 0 ⦄ := by
+  unfold caller
+  step as ⟨p, q, s₁, hp, hq, hs⟩
+  rw [hp, hq, hs]
+  step as ⟨s₂, h₂⟩
+  rw [h₂]
+  step as ⟨copy, s₃, hc, h₃, _⟩
+  rw [hc, h₃]
+  step as ⟨s₄, h₄⟩
+  simp [h₄]
+
+end Aeneas.Memory.LoanExample
+```
+
+`caller.spec` uses only the four contracts. The copy contains `y`, not
+the original `x` or the later `z`. The shared state rejects even a
+same-value write. `blocked` also rules out returning the parent with
+an active writer, writing one byte past the child and returning either
+loan twice on the resulting state.
+
+The equalities make each next call possible **on the state just returned**.
+They do not consume Lean hypotheses. `enter` fixes the range and mode by
+construction; `writeBack` closes the child before resuming its parent;
+`finish` follows the last read. None proves that an arbitrary translation
+follows that schedule. In particular, replacing a checked call by an
+unrestricted heap operation can still give the counterexamples above.
+General contracts should describe just the affected range and frame the
+rest, rather than enumerate blocks as this small experiment does.
