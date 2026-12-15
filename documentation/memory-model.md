@@ -1,13 +1,21 @@
 # Storage identity without a heap lookup on every safe read
 
-**Keep the location of a place alongside its value. Give raw code a temporary
-view of its bytes.** A safe assignment changes the value, not the location.
-Ending a view revokes access, not the allocation's lifetime.
+Much of the appeal of Aeneas is that we can reason about safe Rust code
+as functions on values. But two variables can hold the same value and
+still have different addresses. Even safe Rust can observe that difference,
+and unsafe code can read or modify the bytes at those addresses.
 
-This is a standalone Lean model, not a change to Aeneas extraction, its
-`Result` monad or the current Rust library models. The Lean examples below
-are handwritten counterparts of the Rust examples. They run against the
-model; they are not a proof that the compiler produces these translations.
+This PR proposes a standalone Lean memory model for Rust programs that
+mix safe references and raw pointers. The goal is to preserve what
+pointers can observe without making ordinary safe reads and updates go
+through a heap. The model keeps the location of a place alongside its
+value and gives raw code a temporary view of its bytes. Ending a view
+revokes access without ending the allocation's lifetime.
+
+The PR describes [what a future translation must provide](#assumptions-on-the-translation)
+but does not change Aeneas extraction, its `Result` monad or the current
+Rust library models. The Lean examples are handwritten counterparts of
+the Rust examples, not compiler output or a proof of translation correctness.
 See [longer executable examples](memory-examples.md) for the reusable
 formatter, nested mutable views, in-place and disjoint kernels, and a
 circular doubly linked list.
