@@ -5,8 +5,17 @@ open Lake DSL
 require mathlib from git
   "https://github.com/leanprover-community/mathlib4.git" @ "v4.36.0"
 
+private def matchesToolchain : Bool := run_io do
+  try
+    let tc := (← IO.FS.readFile (__dir__ / "lean-toolchain")).trimAscii.toString
+    let expected := if tc.startsWith "leanprover/lean4:" then (tc.drop 17).toString else tc
+    let expected := if expected.startsWith "v" then (expected.drop 1).toString else expected
+    return expected == Lean.versionString
+  catch _ =>
+    return false
+
 package «aeneas» where
-  preferReleaseBuild := true
+  preferReleaseBuild := matchesToolchain
   buildArchive := s!"lean-build-aeneas-{System.Platform.target}.tar.gz"
   -- Models of the Rust standard library mirror Rust paths (e.g. `core.clone.Clone.clone`)
   leanOptions := #[⟨`weak.linter.dupNamespace, false⟩]
