@@ -397,6 +397,18 @@ boundaries and thread the current state; proofs for unsafe operations
 must establish authority, bounds, alignment, liveness and validity at
 each use. `step` applies those theorems; it is not itself a borrow checker.
 
+**Do disjoint returns need a stack?** A separate Lean experiment (proofs
+not included here) started with an empty heap and one allocation at
+address 1. Split an initialized byte buffer as `L ++ X ++ G ++ Y ++ R`.
+Borrow `X` and `Y` from the same owned view. For any equal-length
+replacements `A` for `X` and `B` for `Y`, either return order produced
+the same heap, read back `L ++ A ++ G ++ B ++ R` and allowed an arbitrary
+full-buffer overwrite. The proof used one local rule for `modify`:
+replace the selected cells and leave both sides untouched, even if they
+contain suspended cells. No global return stack was needed. A nested
+exclusive view also worked in both orders in a concrete trace; the
+general proof does not cover multiple active views or escaping aliases.
+
 For example, after `projectedWrite` restores `42`, Lean still has the old
 `second` containing `7`. Re-exposing that stale value with a fresh encoding
 would pass the heap checks once all views have closed. The backward update
@@ -464,9 +476,9 @@ awk '/^```lean step$/{p=1;next} /^```$/{p=0} p' ../../documentation/memory-examp
    the translation must pair each loan with its backward continuation.
    [A fully suspended child](memory-examples.md#where-the-checks-stop)
    shows why checking for conflicting accesses alone is insufficient.
-   Can contracts for arbitrary subranges, escaping aliases and disjoint
-   siblings still enforce this discipline using only the translation's
-   loan information? Add heap bookkeeping only if that proves insufficient.
+   Can contracts enforce this discipline across multiple views and
+   escaping aliases using only the translation's loan information?
+   Add heap bookkeeping only if that proves insufficient.
 2. **Who prevents stale snapshots?** Returning current bytes keeps ordinary
    safe updates functional, but does not invalidate old Lean values. Is a
    translation invariant enough, or should the model track which version
