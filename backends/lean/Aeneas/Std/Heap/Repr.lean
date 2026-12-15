@@ -26,14 +26,24 @@ def Layout.array (elem : Layout) (count : Nat) : Layout where
   align := elem.align
   aligned := Nat.dvd_mul_left_of_dvd elem.aligned count
 
-/-- Provenance selects a view. Its root, not the numerical address, identifies storage. -/
+/-- `none` never selects storage, even if an allocation later appears at this address.
+Structural equality includes provenance; Rust thin-pointer equality is `addrEq`. -/
 structure Ptr where
-  provenance : Nat
+  provenance : Option Nat
   address : Address
 deriving BEq, DecidableEq, Inhabited
 
-def Ptr.offsetFrom (p : Ptr) (bptr : Address) : Nat :=
-  p.address.toNat - bptr.toNat
+def Ptr.withoutProvenance (address : Address) : Ptr := ⟨none, address⟩
+
+def Ptr.null := Ptr.withoutProvenance 0
+
+def Ptr.addrEq (p q : Ptr) : Bool := p.address == q.address
+
+/-- Change the address, never the provenance. No access is performed. -/
+def Ptr.withAddr (p : Ptr) (address : Address) : Ptr := { p with address }
+
+def Ptr.wrappingOffset (p : Ptr) (bytes : Int) : Ptr :=
+  p.withAddr (p.address + UInt64.ofInt bytes)
 
 /- The model uses eight little-endian lanes for thin pointers. -/
 abbrev pointerWidth : Nat := 8
@@ -95,7 +105,8 @@ structure Repr (ty : Type u) extends Layout where
   /- Every encoding of a value decodes correctly -/
   encode_decode : ∀ value bytes,
     encode value bytes → decode bytes = some value
-  /- Decoding does not depend on uninitialized bytes. -/
+  /- Filling ignored bytes cannot change a decoded value. Lossless snapshots
+     of partially initialized storage use `List Byte` instead of `Repr`. -/
   decode_mono : ∀ bytes bytes' value, decode bytes = some value →
     (∀ i : Fin size, bytes[i.val] ≠ .uninit → bytes'[i.val] = bytes[i.val]) →
     decode bytes' = some value
@@ -187,8 +198,8 @@ def pointer : Repr Ptr where
       · contradiction
     · contradiction
 
-/-- Pointer decoding succeeds exactly on its complete provenance-carrying
-encoding: every lane is checked, including the leading lane zero. -/
+/-- Pointer decoding checks every lane, including lane zero, even for a
+pointer with no provenance. -/
 theorem pointer_decode_iff (bytes : Vector Byte pointerWidth) (value : Ptr) :
     pointer.decode bytes = some value ↔ pointer.encode value bytes := by
   constructor

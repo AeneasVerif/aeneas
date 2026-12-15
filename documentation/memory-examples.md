@@ -41,7 +41,7 @@ def successive : Option UInt8 := do
   let (y, s₃) ← s₂.restore p Repr.u8
   let z := { y with val := y.val + 2 }
   let (q, s₄) ← s₃.expose .shared Repr.u8 z #v[.data z.val] rfl
-  guard (p.address == q.address && p.provenance != q.provenance)
+  guard (p.addrEq q && p.provenance != q.provenance)
   guard (s₄.distance p q Repr.u8.toLayout == some 0)
   guard (s₄.read p Repr.u8).isNone
   let result ← s₄.read q Repr.u8
@@ -50,6 +50,51 @@ def successive : Option UInt8 := do
   return result
 
 #guard successive == some 42
+```
+
+## Arithmetic without access
+
+Give the leftmost byte a one-byte view. We can compute the end of the
+allocation and come back, but not read its second byte through that view.
+Changing the address to point at a different allocation cannot grant
+access to it. The last checks need no live allocation at all.
+
+```lean
+def motion : Option Unit := do
+  let bare := Ptr.withoutProvenance 16
+  let (base, s₀) ← Heap.reserve {} 16 (bytes 4)
+  let (p, s₁) ← s₀.exposeBytes base .exclusive [.data 7]
+  let (q, s₂) ← alloc s₁ 32 (bytes 1) [.data 9]
+  guard (bare.addrEq p && bare != p)
+  guard (s₂.distance bare p (bytes 1) == some 0)
+  guard (s₂.distance bare p (bytes 0)).isNone
+  guard (s₂.read bare Repr.u8).isNone
+  guard (s₂.writeBytes bare [.data 8]).isNone
+  guard (s₂.offset bare 1).isNone
+  guard (s₂.offset Ptr.null 0 == some Ptr.null)
+  guard (Ptr.null.wrappingOffset (-1) == Ptr.withoutProvenance 0xffffffffffffffff)
+  guard (s₂.offset p (2^64)).isNone
+  guard (p.wrappingOffset (2^64) == p)
+  guard (s₂.exposeBytes p .shared [.data 7]).isNone
+  let stop ← s₂.offset p 4
+  guard (s₂.distance p stop (bytes 2) == some (-2))
+  guard (s₂.distance p stop (bytes 3)).isNone
+  guard (s₂.distance p q (bytes 1)).isNone
+  guard (s₂.offset stop 1).isNone
+  guard (s₂.offset p (-1)).isNone
+  guard (s₂.read (← s₂.offset stop (-3)) Repr.u8).isNone
+  guard (s₂.read (← s₂.offset stop (-4)) Repr.u8 == some 7)
+  let outside := p.wrappingOffset 16
+  guard (outside == p.withAddr q.address && outside != q)
+  guard (s₂.read outside Repr.u8).isNone
+  guard (s₂.offset outside (-16)).isNone
+  guard (s₂.read (outside.wrappingOffset (-16)) Repr.u8 == some 7)
+  let s₃ ← s₂.dealloc q
+  guard (s₃.offset q 0 == some q && s₃.distance q q (bytes 1) == some 0)
+  guard (s₃.offset q 1).isNone
+  guard (s₃.read q Repr.u8).isNone
+
+#guard motion.isSome
 ```
 
 ## Zmij: one buffer, many returned slices
@@ -80,9 +125,11 @@ def decimal (s : Heap) (base : Ptr) (old : List Byte) (n : Nat) :
   guard (len ≥ 0)
   let (_, s₄) ← s₃.close origin
   let (slice, s₅) ← s₄.exposeBytes base .shared current
-  guard (p.address == base.address && origin.address == base.address && slice.address == base.address)
-  guard (s.blocks.size ≤ p.provenance ∧ p.provenance < origin.provenance ∧
-    origin.provenance < slice.provenance)
+  guard (p.addrEq base && origin.addrEq base && slice.addrEq base)
+  let startId ← p.provenance
+  let originId ← origin.provenance
+  let sliceId ← slice.provenance
+  guard (s.blocks.size ≤ startId ∧ startId < originId ∧ originId < sliceId)
   let s₆ ← s₅.share slice len.toNat
   guard (s₆.exposeBytes base .exclusive current).isNone
   let copy ← s₆.readBytes slice len.toNat
@@ -162,7 +209,7 @@ def nested : Option (List Byte) := do
   let old ← s₀.readBytes p 12
   guard (old == fill 12 1)
   let s₁ ← s₀.borrow p 12
-  let middle ← s₁.locate ⟨block.root, p.address⟩ (bytes 12) (fill 12 2)
+  let middle ← s₁.locate ⟨some block.root, p.address⟩ (bytes 12) (fill 12 2)
   let part ← s₁.project middle 3 (bytes 4) (fun xs => (xs.drop 3).take 4)
   let (q, s₂) ← s₁.exposeBytes part.ptr .exclusive part.val
   guard (s₂.readBytes p 1).isNone
@@ -176,7 +223,7 @@ def nested : Option (List Byte) := do
   guard (s₅.endBorrow p updated).isNone
   guard (s₅.readBytes p 12 == some updated)
   let (box, s₆) ← s₅.close outer
-  let _ ← s₆.release ⟨block.root, outer.address⟩
+  let _ ← s₆.release ⟨some block.root, outer.address⟩
   return box
 
 #guard nested == some ([1,1,2,2,2,3,3,3,3,2,2,2,4,4,1,1].map Byte.data)
@@ -225,7 +272,7 @@ def rows (inPlace : Bool) : Option (List Byte) := do
 
 #guard rows true == some (row15 2 ++ row15 0 ++ row15 4294967289)
 #guard rows false == rows true
-#guard (scale {} ⟨0, 0⟩ ⟨0, 0⟩ 0 7).isSome
+#guard (scale {} Ptr.null Ptr.null 0 7).isSome
 
 def scalar (x k : Nat) : Option Bool := do
   let (p, s₀) ← alloc {} 4 (bytes 4) (le 4 x)
@@ -281,8 +328,9 @@ def matrix : Option (Nat × List Byte) := do
 ## A circular doubly linked list
 
 Each `repr(C)` node occupies 24 bytes: two eight-byte links, a `u32`
-payload, and four bytes of trailing padding. Start at `init`: the null
-placeholders of the Rust constructor are overwritten without a read.
+payload, and four bytes of trailing padding. The constructor stores two
+null pointers. Check that these decode but cannot be dereferenced, then
+replace both with self-links at `init`.
 Read and replace whole nodes. In the singleton case the two neighbors
 are the same node, so the second update must see the first.
 
@@ -292,9 +340,12 @@ structure Node where
   next : Ptr
   value : Nat
 
+def nodeBytes (n : Node) : List Byte :=
+  (Repr.pointerEncoding n.prev).toList ++ (Repr.pointerEncoding n.next).toList ++
+    le 4 n.value ++ List.replicate 4 .uninit
+
 def putNode (s : Heap) (p : Ptr) (n : Node) : Option Heap :=
-  s.writeBytes p ((Repr.pointerEncoding n.prev).toList ++
-    (Repr.pointerEncoding n.next).toList ++ le 4 n.value ++ List.replicate 4 .uninit)
+  s.writeBytes p (nodeBytes n)
 
 def getNode (s : Heap) (p : Ptr) : Option Node := do
   let data ← s.readBytes p 24
@@ -304,7 +355,9 @@ def getNode (s : Heap) (p : Ptr) : Option Node := do
   return ⟨prev, next, value⟩
 
 def newNode (s : Heap) (a : Address) (v : Nat) : Option (Ptr × Heap) := do
-  let (p, s₁) ← alloc s a (Repr.pointer.toLayout.array 3) (List.replicate 24 .uninit)
+  let (p, s₁) ← alloc s a (Repr.pointer.toLayout.array 3) (nodeBytes ⟨Ptr.null, Ptr.null, v⟩)
+  let n ← getNode s₁ p
+  guard (n.prev == Ptr.null && n.next == Ptr.null && (getNode s₁ n.prev).isNone)
   return (p, ← putNode s₁ p ⟨p, p, v⟩)
 
 def insertAfter (s : Heap) (left p : Ptr) : Option Heap := do
@@ -377,7 +430,8 @@ def siblings : Option (List Byte × UInt8) := do
   let (l, s₂) ← s₁.exposeBytes base .exclusive [.data 1, .data 2]
   let (r, s₃) ← s₂.exposeBytes (← s₂.offset base 2) .exclusive [.data 3, .data 4]
   let stop ← s₃.offset r 2
-  guard (stop.address == other.address && (s₃.distance stop other Repr.u8.toLayout).isNone)
+  guard (stop.addrEq other && s₃.distance stop other Repr.u8.toLayout == some 0)
+  guard ((s₃.read stop Repr.u8).isNone && s₃.read other Repr.u8 == some 0)
   guard (s₃.distance l stop Repr.u8.toLayout == some (-4))
   let s₄ ← (← s₃.share l 2).share stop 0
   guard (s₄.writeBytes l (fill 1 10)).isNone
@@ -428,13 +482,61 @@ def padding : Option (List Byte) := do
 #guard padding == some [.data 42, .uninit, .data 0, .data 0]
 ```
 
+## Lossless snapshots, not a new codec
+
+[`MaybeUninit`](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html#validity)
+preserves non-padding bytes, including provenance. Use a padding-free
+`[MaybeUninit<u8>; 9]` containing eight pointer lanes and one uninitialized
+byte. Moving the snapshot through safe code must preserve both. A `Repr`
+that decoded `.uninit` to a distinct observable state would contradict
+`decode_mono`: filling that byte could not change the result. Using `close`
+and `exposeBytes` avoids weakening the law for ordinary typed reads.
+Do not generalize this to preserving padding across a by-value
+[`transmute`](https://doc.rust-lang.org/std/mem/fn.transmute.html).
+
+```lean
+def snapshot : Option UInt8 := do
+  let (target, s₀) ← alloc {} 16 (bytes 1) [.data 42]
+  let (base, s₁) ← s₀.reserve 32 (bytes 9)
+  let (p, s₂) ← s₁.exposeBytes base .exclusive (List.replicate 9 .uninit)
+  let s₃ ← s₂.writeUnaligned p Repr.pointer target (Repr.pointerEncoding target) rfl
+  let (raw, s₄) ← s₃.close p
+  let (q, s₅) ← s₄.exposeBytes base .shared raw
+  let tailByte ← s₅.offset q 8
+  guard (s₅.readBytes tailByte 1 == some [.uninit])
+  guard (s₅.read tailByte Repr.u8).isNone
+  let recovered ← s₅.readUnaligned q Repr.pointer
+  guard (recovered == target)
+  s₅.read recovered Repr.u8
+
+#guard snapshot == some 42
+```
+
 ## Where the checks stop
+
+The following two diagnostics deliberately violate the caller's obligations.
+Neither is a valid translation. First, a one-byte loan does not justify a
+two-byte child. A checked projection rejects it, but a caller who goes
+back to the allocation root can supply the larger range. The root alone
+cannot distinguish such a caller from an independent owner.
+
+```lean
+def widenedChild : Option Bool := do
+  let (base, s₀) ← Heap.reserve {} 16 (bytes 2)
+  let (p, s₁) ← s₀.exposeBytes base .exclusive [.data 7]
+  let s₂ ← s₁.borrow p 1
+  let first ← s₂.locate base (bytes 1) (7 : UInt8)
+  guard (s₂.project first 0 (bytes 2) id).isNone
+  return (s₂.exposeBytes base .exclusive [.data 7, .data 8]).isSome
+
+#guard widenedChild == some true
+```
 
 A parent cannot resume while its child has raw access, as shown in
 `nested`. But if the child itself lends out **all** its bytes, neither
 view has raw permissions. The table no longer distinguishes the following
-wrong return order from a legitimate one. This is a diagnostic, not a
-valid Rust execution or a desired guarantee.
+wrong return order from a legitimate one. The second result shows the
+correct return order propagating `42` through both levels.
 
 ```lean
 def returnOrder : Option (Bool × UInt8) := do

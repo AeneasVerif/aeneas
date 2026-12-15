@@ -28,7 +28,7 @@ def Access.depth : Access → Nat
   | _ => 0
 
 /-- A root reserves an address range, not a byte array. Retired views keep
-their bounds for pointer arithmetic but no longer carry permissions. -/
+their root for pointer arithmetic but no longer carry permissions. -/
 inductive Status where
   | storage (alive : Bool)
   | active (access : Access) (cells : List Cell)
@@ -44,6 +44,9 @@ def Block.limit (b : Block) := b.base.toNat + b.size
 
 def Block.contains (b : Block) (a : Address) (size : Nat) : Bool :=
   b.base ≤ a && a.toNat + size ≤ b.limit
+
+/-- Index into a view after `lookup`, not Rust pointer subtraction. -/
+def Block.byteIndex (b : Block) (a : Address) := a.toNat - b.base.toNat
 
 def Block.active (b : Block) : Bool :=
   match b.status with
@@ -69,31 +72,46 @@ def reserve (s : Heap) (base : Address) (layout : Layout) :
         base.toNat + size ≤ b.base.toNat
     | _ => true)
   let id := s.blocks.size
-  return (⟨id, base⟩, ⟨s.blocks.push ⟨id, base, size, .storage true⟩⟩)
+  return (⟨some id, base⟩, ⟨s.blocks.push ⟨id, base, size, .storage true⟩⟩)
 
-/-- Liveness and bounds, independently of permission to dereference. -/
-def lookup (s : Heap) (p : Ptr) (size : Nat := 0) : Option Block := do
-  let b ← s.blocks[p.provenance]?
+/-- Resolve a pointer within its live allocation, including one-past.
+Arithmetic can leave the originating view, but cannot enlarge it. -/
+def resolve (s : Heap) (p : Ptr) : Option (Block × Block) := do
+  let id ← p.provenance
+  let b ← s.blocks[id]?
   let root ← s.blocks[b.root]?
   let .storage true := root.status | none
+  guard (root.contains p.address 0)
+  return (b, root)
+
+/-- A storage operation must also fit the selected block. -/
+def lookup (s : Heap) (p : Ptr) (size : Nat := 0) : Option Block := do
+  let (b, _) ← s.resolve p
   guard (b.contains p.address size)
+  return b
+
+/-- A safe place uses a reservation directly, never a raw view ID. -/
+def reservation (s : Heap) (place : Ptr) (size : Nat) : Option Block := do
+  let b ← s.lookup place size
+  guard (place.provenance = some b.root)
   return b
 
 /-- Locate a safe value in an existing reservation, including after projection.
 The caller supplies the Rust layout and justifies the projected value. -/
 def locate (s : Heap) (place : Ptr) (layout : Layout) (value : T) :
     Option (Located T layout) := do
-  let b ← s.lookup place layout.size
-  guard (place.provenance = b.root)
+  let _ ← s.reservation place layout.size
   if h : layout.align.val ∣ place.address.toNat then
     return ⟨place, value, h⟩
   else none
 
+/-- The caller scales by the stride in mathematical integers, before wrapping. -/
 def offset (s : Heap) (p : Ptr) (bytes : Int) : Option Ptr := do
-  let b ← s.lookup p
+  if bytes == 0 then return p
+  let (_, root) ← s.resolve p
   let target := (p.address.toNat : Int) + bytes
-  guard (b.base.toNat ≤ target ∧ target ≤ b.limit)
-  return { p with address := UInt64.ofNat target.toNat }
+  guard (root.base.toNat ≤ target ∧ target ≤ root.limit)
+  return p.withAddr (UInt64.ofNat target.toNat)
 
 /-- Check containment in the immediate parent, not just the allocation.
 The field offset and value projection must describe the same Rust field. -/
@@ -103,11 +121,14 @@ def project {U : Type} {parent : Layout} (s : Heap) (x : Located T parent)
   let p ← s.offset x.ptr offsetBytes
   s.locate p child (get x.val)
 
+/-- Signed `offset_from`. Equal addresses do not imply a common allocation. -/
 def distance (s : Heap) (p q : Ptr) (elem : Layout) : Option Int := do
-  let a ← s.lookup p
-  let b ← s.lookup q
+  guard (elem.size > 0)
+  if p.addrEq q then return 0
+  let (a, _) ← s.resolve p
+  let (b, _) ← s.resolve q
   let delta := (p.address.toNat : Int) - q.address.toNat
-  guard (a.root = b.root ∧ elem.size > 0 ∧ delta % elem.size = 0)
+  guard (a.root = b.root ∧ delta % elem.size = 0)
   return delta / elem.size
 
 def noViews (s : Heap) (root : Nat) : Bool :=
@@ -115,8 +136,8 @@ def noViews (s : Heap) (root : Nat) : Bool :=
 
 /-- A safe owner ending its storage lifetime, not a temporary reference return. -/
 def release (s : Heap) (place : Ptr) : Option Heap := do
-  let b ← s.lookup place
-  guard (place.provenance = b.root ∧ place.address = b.base)
+  let b ← s.reservation place 0
+  guard (place.address = b.base)
   guard (s.noViews b.root)
   return ⟨s.blocks.setIfInBounds b.root { b with status := .storage false }⟩
 
@@ -126,7 +147,7 @@ def compatible (s : Heap) (root : Nat) (base : Address) (cells : List Cell)
     (self : Nat) : Bool :=
   cells.zipIdx.all fun (c, i) =>
     (match c with
-    | .shared _ (.pointer p _) => p.provenance < s.blocks.size
+    | .shared _ (.pointer ⟨some id, _⟩ _) => id < s.blocks.size
     | _ => true) &&
     (List.range s.blocks.size).all fun j =>
       if j = self then true else
@@ -140,15 +161,14 @@ def compatible (s : Heap) (root : Nat) (base : Address) (cells : List Cell)
 not necessarily initialized or decodable. Typed callers must justify it. -/
 def exposeBytes (s : Heap) (place : Ptr) (access : Access) (data : List Byte) :
     Option (Ptr × Heap) := do
-  let b ← s.lookup place data.length
-  guard (place.provenance = b.root)
+  let b ← s.reservation place data.length
   if access = .owned then
     guard (place.address = b.base ∧ data.length = b.size ∧ s.noViews b.root)
   let cells := data.map (Cell.shared access.depth)
   let id := s.blocks.size
   guard (s.compatible b.root place.address cells id)
   let view := Block.mk b.root place.address data.length (.active access cells)
-  return (⟨id, place.address⟩, ⟨s.blocks.push view⟩)
+  return (⟨some id, place.address⟩, ⟨s.blocks.push view⟩)
 
 def expose (s : Heap) (access : Access) (repr : Repr T) (x : Located T repr.toLayout)
     (data : Vector Byte repr.size) (_ : repr.encode x.val data) : Option (Ptr × Heap) :=
@@ -160,7 +180,7 @@ def close (s : Heap) (p : Ptr) : Option (List Byte × Heap) := do
   let b ← s.lookup p
   let .active access cells := b.status | none
   guard (p.address = b.base ∧ cells.all (fun c => c.depth == some access.depth))
-  let s₁ : Heap := ⟨s.blocks.setIfInBounds p.provenance { b with status := .retired }⟩
+  let s₁ : Heap := ⟨s.blocks.setIfInBounds (← p.provenance) { b with status := .retired }⟩
   if access = .owned then guard (s₁.noViews b.root)
   return (← cells.mapM Cell.read, s₁)
 
@@ -168,13 +188,13 @@ def dealloc (s : Heap) (p : Ptr) : Option Heap := do
   let b ← s.lookup p
   let .active .owned _ := b.status | none
   let (_, s₁) ← s.close p
-  s₁.release ⟨b.root, b.base⟩
+  s₁.release ⟨some b.root, b.base⟩
 
 /-- Snapshot symbolic bytes, including padding and pointer lanes. -/
 def readBytes (s : Heap) (p : Ptr) (size : Nat) : Option (List Byte) := do
   let b ← s.lookup p size
   let .active _ cells := b.status | none
-  ((cells.drop (p.offsetFrom b.base)).take size).mapM Cell.read
+  ((cells.drop (b.byteIndex p.address)).take size).mapM Cell.read
 
 def readUnaligned (s : Heap) (p : Ptr) (repr : Repr T) : Option T := do
   guard (repr.size > 0)
@@ -191,7 +211,7 @@ def restore (s : Heap) (p : Ptr) (repr : Repr T) :
   let b ← s.lookup p
   guard (repr.size > 0)
   let (data, s₁) ← s.close p
-  let x ← s₁.locate ⟨b.root, b.base⟩ repr.toLayout (← repr.decodeList data)
+  let x ← s₁.locate ⟨some b.root, b.base⟩ repr.toLayout (← repr.decodeList data)
   return (x, s₁)
 
 /-- Check the entire update before committing it. Shared views may not
@@ -200,14 +220,15 @@ def modify (s : Heap) (p : Ptr) (changes : List Change) : Option Heap := do
   let size := changes.length
   let b ← s.lookup p size
   let .active access cells := b.status | none
-  let i := p.offsetFrom b.base
+  let i := b.byteIndex p.address
   let changed ← ((cells.drop i).zip changes).mapM fun (cell, op) => cell.apply op
   guard (changed.all fun c => match c.depth with
     | some n => access.depth ≤ n
     | none => access ≠ .shared)
-  guard (s.compatible b.root p.address changed p.provenance)
+  let id ← p.provenance
+  guard (s.compatible b.root p.address changed id)
   let updated := cells.take i ++ changed ++ cells.drop (i + size)
-  return ⟨s.blocks.setIfInBounds p.provenance { b with status := .active access updated }⟩
+  return ⟨s.blocks.setIfInBounds id { b with status := .active access updated }⟩
 
 def writeBytes (s : Heap) (p : Ptr) (data : List Byte) : Option Heap :=
   s.modify p (data.map Change.write)
