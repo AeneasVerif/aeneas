@@ -50,7 +50,7 @@ def core.iter.traits.collect.IntoIteratorVec (T : Type _) :
 }
 
 /-- Iterate and collect elements into a list -/
-def alloc.vec.FromIteratorVec.iterToList
+@[expose] def alloc.vec.FromIteratorVec.iterToList
     {T : Type _} {IntoIter : Type _}
     (iterInst : core.iter.traits.iterator.Iterator IntoIter T)
     (iter : IntoIter) (acc : List T) : Result (List T) := do
@@ -59,6 +59,18 @@ def alloc.vec.FromIteratorVec.iterToList
   | none => .ok acc.reverse
   | some item => alloc.vec.FromIteratorVec.iterToList iterInst iter (item :: acc)
 partial_fixpoint
+
+/-- One-step unfolding equation for `alloc.vec.FromIteratorVec.iterToList`. -/
+theorem alloc.vec.FromIteratorVec.iterToList_eq
+    {T : Type _} {IntoIter : Type _}
+    (iterInst : core.iter.traits.iterator.Iterator IntoIter T)
+    (iter : IntoIter) (acc : List T) :
+    alloc.vec.FromIteratorVec.iterToList iterInst iter acc = (do
+      let (opt, iter) ← iterInst.next iter
+      match opt with
+      | none => .ok acc.reverse
+      | some item => alloc.vec.FromIteratorVec.iterToList iterInst iter (item :: acc)) :=
+  alloc.vec.FromIteratorVec.iterToList.eq_1 iterInst iter acc
 
 @[expose, rust_fun
   "alloc::vec::{core::iter::traits::collect::FromIterator<alloc::vec::Vec<@T>, @T>}::from_iter"]
