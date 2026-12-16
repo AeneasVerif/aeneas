@@ -268,11 +268,6 @@ let end_type_decl_group (fmt : F.formatter) (is_rec : bool)
         (* Add breaks to insert new lines between definitions *)
         F.pp_print_break fmt 0 0)
 
-let unit_name () =
-  match backend () with
-  | Lean -> "Unit"
-  | Coq | FStar | HOL4 -> "unit"
-
 (** Small helper *)
 let extract_arrow (fmt : F.formatter) () : unit =
   if Config.backend () = Lean then F.pp_print_string fmt "→"
