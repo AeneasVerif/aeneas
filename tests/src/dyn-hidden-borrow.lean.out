@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/dyn_hidden_borrow.llbc
+[[91mError[39m] Unsupported: a trait object in this signature can hide a mutable borrow of an input. We support a trait object below a shared borrow, or below a mutable borrow with the lifetime of the trait object (for instance `&mut dyn Trait`).
+Source: 'tests/src/dyn-hidden-borrow.rs', lines 24:0-26:1
+Compiler source: llbc/RegionsHierarchy.ml, line 258
+
