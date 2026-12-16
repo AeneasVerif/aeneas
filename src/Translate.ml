@@ -956,9 +956,14 @@ let export_functions_group (fmt : Format.formatter) (config : gen_config)
       pure_ls
   in
 
-  if List.exists (fun b -> b) builtin then
+  if List.exists (fun b -> b) builtin then (
     (* Sanity check *)
-    assert (List.for_all (fun b -> b) builtin)
+    [%sanity_check_opt_span] None (List.for_all (fun b -> b) builtin);
+    (* We don't extract the definitions, but we report how we resolved them *)
+    List.iter
+      (fun (trans : pure_fun_translation) ->
+        EmitJson.record_builtin_fun_if_enabled ctx trans.f)
+      pure_ls)
   else (
     (* Extract the decrease clauses template bodies. We only generate them for
        the forward functions and the loops (not the decomposed loop bodies). *)
@@ -1108,6 +1113,7 @@ let export_trait_impl (fmt : Format.formatter) (_config : gen_config)
   if not (trait_impl_is_builtin ctx trait_impl_id) then (
     Extract.extract_trait_impl ctx fmt ~is_rec trait_impl;
     EmitJson.record_trait_impl_if_enabled ctx trait_impl)
+  else EmitJson.record_builtin_trait_impl_if_enabled ctx trait_impl
 
 (** A generic utility to generate the extracted definitions: as we may want to
     split the definitions between different files (or not), we can control what
@@ -1264,6 +1270,10 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
                doesn't work for mutually recursive impls. *)
             let is_rec = List.length decls = 1 && Config.backend () = Lean in
             List.iter (fun id -> export_trait_impl ~is_rec id) ids)
+          else
+            (* All the impls are builtin: [export_trait_impl] doesn't extract
+               them, but reports them *)
+            List.iter (fun id -> export_trait_impl ~is_rec:false id) ids
     | MixedGroup _ ->
         [%craise_opt_span] None
           "Mixed-recursive declaration groups are not supported"

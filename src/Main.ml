@@ -144,6 +144,10 @@ let () =
       ( "-emit-json",
         Arg.Set emit_json,
         " Emit a translation.json file alongside the Lean files (Lean only)" );
+      ( "-dump-builtins",
+        Arg.String (fun f -> dump_builtins := Some f),
+        " Dump the whole builtin table to the given file and exit (Lean only)"
+      );
       ("-print-llbc", Arg.Set print_llbc, " Print the imported LLBC");
       ( "-abort-on-error",
         Arg.Set fail_hard,
@@ -481,6 +485,9 @@ let () =
       "The -max-recdepth option is valid only for the Lean backend";
   if !emit_json && not (backend () = Lean) then
     fail_with_error "The -emit-json option is valid only for the Lean backend";
+  if Option.is_some !dump_builtins && not (backend () = Lean) then
+    fail_with_error
+      "The -dump-builtins option is valid only for the Lean backend";
 
   check_arg_implies !diagnose_detailed "-diagnose-detailed"
     !diagnose_micro_passes "-diagnose-micro-passes";
@@ -494,6 +501,9 @@ let () =
     check_not !extract_decreases_clauses
       "Options -borrow-check and -decreases-clauses are not compatible";
     check_not !use_fuel "Options -borrow-check and -use-fuel are not compatible";
+    check_not
+      (Option.is_some !dump_builtins)
+      "Options -borrow-check and -dump-builtins are not compatible";
     check_not !split_files
       "Options -borrow-check and -split-files are not compatible");
   check_arg_not
@@ -557,6 +567,14 @@ let () =
   let _ = ExtractBuiltin.builtin_trait_impls_map () in
   let _ = ExtractBuiltin.builtin_funs_map () in
   let _ = ExtractBuiltin.builtin_fun_effects_map () in
+
+  (* If requested, dump the whole builtin table and exit before checking for an
+     [.llbc] input. *)
+  (match !dump_builtins with
+  | None -> ()
+  | Some path ->
+      EmitBuiltinsJson.write path;
+      exit 0);
 
   (* Retrieve and check the filename *)
   let filename =
