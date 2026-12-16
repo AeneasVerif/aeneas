@@ -78,4 +78,20 @@ def test_first_or : Result Unit := do
 /- Unit test for [vec_methods::test_first_or] -/
 #guard (test_first_or).reducesTo ()
 
+/-- [vec_methods::test_insert_at_len]:
+    Source: 'tests/src/vec-methods.rs', lines 49:0-55:1
+    Visibility: public -/
+def test_insert_at_len : Result Unit := do
+  let v ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U32) 1#u32
+  let v1 ← alloc.vec.Vec.insert v 1#usize 2#u32
+  let left_val := alloc.vec.Vec.len v1
+  massert (left_val = 2#usize)
+  let left_val1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) v1
+      1#usize
+  massert (left_val1 = 2#u32)
+
+/- Unit test for [vec_methods::test_insert_at_len] -/
+#guard (test_insert_at_len).reducesTo ()
+
 end vec_methods
