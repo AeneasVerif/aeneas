@@ -1,5 +1,0 @@
-[[92mInfo[39m ] Imported: tests/llbc/issue_1282_lock_guard_get_mut_then_for.llbc
-[[91mError[39m] Could not match the contexts
-Source: 'tests/src/issue-1282-lock-guard-get-mut-then-for.rs', lines 50:4-52:5
-Compiler source: interp/InterpJoin.ml, line 1571
-

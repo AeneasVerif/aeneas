@@ -1,5 +1,4 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 //! Test for issue https://github.com/AeneasVerif/aeneas/issues/930
 //!
 //! The `next` of the `for` loop leaves an abstraction whose borrow of the

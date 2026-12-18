@@ -1,5 +1,4 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 //! Test for issue https://github.com/AeneasVerif/aeneas/issues/1282
 //!
 //! `get_mut` of a lock guard returns a mutable borrow whose abstraction holds
