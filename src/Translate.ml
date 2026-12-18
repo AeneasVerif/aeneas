@@ -303,6 +303,105 @@ let translate_function_to_pure (trans_ctx : trans_ctx) (marked_ids : marked_ids)
       ^ compute_local_uses_error_message trans_ctx (IdFun fdef.def_id));
     None
 
+(** Check that the methods of a trait implementation have as many backward
+    functions as the corresponding methods of the trait declaration, and that
+    those backward functions have the same number of arguments.
+
+    The type of a field in the structure we generate for a trait declaration is
+    computed from the *declaration* of the method, in which [Self] and the trait
+    parameters are opaque type variables: they contribute no region, hence no
+    backward function. The implementation of the method is translated from its
+    own signature, in which those variables have been replaced by the
+    implemented types: if those types contain mutable borrows, their regions may
+    lead to additional backward functions. For instance:
+    {[
+      struct Wrapper<'a> { x : &'a mut u32, y : &'a mut u32 }
+      impl<'a> DerefMut for Wrapper<'a> {
+        // Declaration: one backward function (for the region of [&mut self]).
+        // Implementation: two backward functions (one more for ['a]).
+        fn deref_mut(&mut self) -> &mut u32 { self.x }
+      }
+    ]}
+    The implementation then doesn't have the type expected by the structure, and
+    there is no general way of converting it: the additional backward functions
+    carry the updates of the borrows hidden in the implemented types, which a
+    client only manipulating the opaque [Self] has no way of propagating. We
+    thus refuse to translate the trait implementation, rather than generate an
+    ill-typed instance (the methods themselves are still translated, and can be
+    called directly).
+
+    Remark: this check is a necessary condition for the instance to be
+    well-typed, not a sufficient one. *)
+let check_trait_impl_methods_shape (trans_ctx : trans_ctx)
+    (fun_sigs : SymbolicToPureCore.fun_sigs FunOrMethodId.Map.t)
+    (trait_decls : Pure.trait_decl list) (impl : Pure.trait_impl) : unit =
+  let span = impl.item_meta.span in
+  let decl_id = impl.impl_trait.trait_decl_id in
+  (* Only check the methods which do appear in the extracted instance: this
+     mirrors the filtering done in [Extract.extract_trait_impl]. *)
+  let keep_method : string -> bool =
+    if not !Config.filter_trait_impl_methods then fun _ -> true
+    else
+      match
+        List.find_opt
+          (fun (d : Pure.trait_decl) -> d.def_id = decl_id)
+          trait_decls
+      with
+      | Some { builtin_info = Some info; _ } ->
+          fun name -> List.exists (fun (n, _) -> n = name) info.methods
+      | _ -> fun _ -> true
+  in
+  (* The number of arguments of the (non-filtered) backward functions *)
+  let back_funs_shape (sg : SymbolicToPureCore.fun_sigs) : int list =
+    List.filter_map
+      (fun (info : Pure.back_sg_info) ->
+        if info.filter then None else Some (List.length info.inputs))
+      (Pure.RegionGroupId.Map.values sg.dsg.fun_ty.back_sg)
+  in
+  let shape_to_string (shape : int list) : string =
+    match shape with
+    | [] -> "no backward function"
+    | _ ->
+        string_of_int (List.length shape)
+        ^ " backward function(s) (number of arguments: "
+        ^ String.concat ", " (List.map string_of_int shape)
+        ^ ")"
+  in
+  List.iter
+    (fun ((method_id, name, bound_fn) :
+           Pure.trait_method_id * string * Pure.fun_decl_ref Pure.binder) ->
+      if keep_method name then
+        match
+          ( FunOrMethodId.Map.find_opt
+              (FunOrMethodId.Method (decl_id, method_id))
+              fun_sigs,
+            FunOrMethodId.Map.find_opt
+              (FunOrMethodId.Fun bound_fn.binder_value.fun_id) fun_sigs )
+        with
+        | Some decl_sg, Some impl_sg ->
+            let decl_shape = back_funs_shape decl_sg in
+            let impl_shape = back_funs_shape impl_sg in
+            if decl_shape <> impl_shape then
+              [%craise] span
+                ("Unsupported: can not translate the trait implementation '"
+                ^ name_to_string trans_ctx impl.item_meta.name
+                ^ "': its method '" ^ name ^ "' has "
+                ^ shape_to_string impl_shape
+                ^ ", while the declaration of the method in the trait has "
+                ^ shape_to_string decl_shape
+                ^ ". This happens when the implemented types contain mutable \
+                   borrows (e.g., an implementation for `&mut T`, or for a \
+                   structure with `&mut` fields): the method then has backward \
+                   functions for those borrows, which the trait declaration \
+                   (where `Self` and the trait parameters are opaque) can not \
+                   account for. The method itself is translated and can be \
+                   called directly, but the trait instance is not generated.")
+        | _ ->
+            (* We couldn't translate one of the signatures: an error was
+               already reported. *)
+            ())
+    impl.methods
+
 type translated_crate = {
   type_decls : Pure.type_decl list;
   fun_decls : pure_fun_translation list;
@@ -568,9 +667,10 @@ let translate_crate_to_pure (crate : crate) (marked_ids : marked_ids) :
         List.filter_map
           (fun d ->
             try
-              let d = SymbolicToPure.translate_trait_impl trans_ctx d in
+              let impl = SymbolicToPure.translate_trait_impl trans_ctx d in
+              check_trait_impl_methods_shape trans_ctx fun_sigs trait_decls impl;
               report 1;
-              Some d
+              Some impl
             with CFailure error ->
               let name = name_to_string trans_ctx d.item_meta.name in
               let name_pattern =
@@ -1101,13 +1201,15 @@ let export_trait_impl (fmt : Format.formatter) (_config : gen_config)
     (ctx : gen_ctx) ~(is_rec : bool) (trait_impl_id : Pure.trait_impl_id) : unit
     =
   (* Lookup the definition *)
-  let trait_impl =
-    [%silent_unwrap_opt_span] None
-      (TraitImplId.Map.find_opt trait_impl_id ctx.trans_trait_impls)
-  in
-  if not (trait_impl_is_builtin ctx trait_impl_id) then (
-    Extract.extract_trait_impl ctx fmt ~is_rec trait_impl;
-    EmitJson.record_trait_impl_if_enabled ctx trait_impl)
+  match TraitImplId.Map.find_opt trait_impl_id ctx.trans_trait_impls with
+  | None ->
+      (* We could not translate the trait implementation (see
+         [translate_crate_to_pure]): the error was already reported there. *)
+      ()
+  | Some trait_impl ->
+      if not (trait_impl_is_builtin ctx trait_impl_id) then (
+        Extract.extract_trait_impl ctx fmt ~is_rec trait_impl;
+        EmitJson.record_trait_impl_if_enabled ctx trait_impl)
 
 (** A generic utility to generate the extracted definitions: as we may want to
     split the definitions between different files (or not), we can control what
@@ -1240,7 +1342,14 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
                 ^ Errors.raw_span_to_string d.item_meta.span
           in
           let decls = List.map to_string ids in
-          if not (List.for_all (trait_impl_is_builtin ctx) ids) then (
+          (* Ignore the impls we could not translate: the errors were already
+             reported (see [translate_crate_to_pure]) *)
+          let translated_ids =
+            List.filter
+              (fun id -> TraitImplId.Map.mem id ctx.trans_trait_impls)
+              ids
+          in
+          if not (List.for_all (trait_impl_is_builtin ctx) translated_ids) then (
             (* We actually have a special elaboration in Lean that allows us
                to support recursive trait impls *)
             if List.length decls = 1 then
@@ -1263,7 +1372,7 @@ let extract_definitions (fmt : Format.formatter) (config : gen_config)
                singleton and we extract for Lean: Lean's special elaboration
                doesn't work for mutually recursive impls. *)
             let is_rec = List.length decls = 1 && Config.backend () = Lean in
-            List.iter (fun id -> export_trait_impl ~is_rec id) ids)
+            List.iter (fun id -> export_trait_impl ~is_rec id) translated_ids)
     | MixedGroup _ ->
         [%craise_opt_span] None
           "Mixed-recursive declaration groups are not supported"
