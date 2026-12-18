@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/loop_user_iterator_lifetime.llbc
+[[91mError[39m] Internal error, please file an issue
+Source: 'tests/src/loop-user-iterator-lifetime.rs', lines 29:4-31:5
+Compiler source: interp/Invariants.ml, line 623
+
