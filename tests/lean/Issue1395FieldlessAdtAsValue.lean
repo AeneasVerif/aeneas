@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace issue_1395_fieldless_adt_as_value
 
 /-- [issue_1395_fieldless_adt_as_value::touch]:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 10:0-10:37 -/
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 12:0-12:37 -/
 def touch
   (_a : Array (Option Unit) 2#usize) :
   Result (Array (Option Unit) 2#usize)
@@ -29,7 +29,7 @@ def touch
   ok _a
 
 /-- [issue_1395_fieldless_adt_as_value::array]: loop body 0:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 16:4-19:5
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 18:4-21:5
     Visibility: public -/
 @[rust_loop_body]
 def array_loop.body
@@ -44,7 +44,7 @@ def array_loop.body
   else ok (done a)
 
 /-- [issue_1395_fieldless_adt_as_value::array]: loop 0:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 16:4-19:5
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 18:4-21:5
     Visibility: public -/
 @[rust_loop]
 def array_loop
@@ -56,7 +56,7 @@ def array_loop
     (a, i)
 
 /-- [issue_1395_fieldless_adt_as_value::array]:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 12:0-21:1
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 14:0-23:1
     Visibility: public -/
 def array (n : Std.U32) : Result (Array (Option Unit) 2#usize) := do
   let a ←
@@ -65,12 +65,12 @@ def array (n : Std.U32) : Result (Array (Option Unit) 2#usize) := do
   array_loop n a 0#u32
 
 /-- [issue_1395_fieldless_adt_as_value::peek]:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 23:0-23:27 -/
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 25:0-25:27 -/
 def peek (_x : Option Unit) : Result Unit := do
   ok ()
 
 /-- [issue_1395_fieldless_adt_as_value::borrowed_local]: loop body 0:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 30:4-33:5
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 32:4-35:5
     Visibility: public -/
 @[rust_loop_body]
 def borrowed_local_loop.body
@@ -84,7 +84,7 @@ def borrowed_local_loop.body
   else ok (done ())
 
 /-- [issue_1395_fieldless_adt_as_value::borrowed_local]: loop 0:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 30:4-33:5
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 32:4-35:5
     Visibility: public -/
 @[rust_loop]
 def borrowed_local_loop
@@ -94,10 +94,58 @@ def borrowed_local_loop
     i
 
 /-- [issue_1395_fieldless_adt_as_value::borrowed_local]:
-    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 25:0-35:1
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 27:0-37:1
     Visibility: public -/
 def borrowed_local (n : Std.U32) : Result (Option Unit) := do
   borrowed_local_loop n none 0#u32
   ok none
+
+/-- [issue_1395_fieldless_adt_as_value::test_array]:
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 41:0-44:1 -/
+def test_array : Result Unit := do
+  let a ← array 0#u32
+  let o ← Array.index_usize a 0#usize
+  let b ←
+    match o with
+    | none =>
+      do
+      let o1 ← Array.index_usize a 1#usize
+      match o1 with
+      | none => ok false
+      | some _ => ok true
+    | some _ => ok false
+  massert b
+  let a1 ← array 1#u32
+  let o1 ← Array.index_usize a1 0#usize
+  let b1 ←
+    match o1 with
+    | none =>
+      do
+      let o2 ← Array.index_usize a1 1#usize
+      match o2 with
+      | none => ok false
+      | some _ => ok true
+    | some _ => ok false
+  massert b1
+
+/- Unit test for [issue_1395_fieldless_adt_as_value::test_array] -/
+#guard (test_array).reducesTo ()
+
+/-- [issue_1395_fieldless_adt_as_value::test_borrowed_local]:
+    Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 47:0-50:1 -/
+def test_borrowed_local : Result Unit := do
+  let o ← borrowed_local 0#u32
+  let b ← match o with
+            | none => ok true
+            | some _ => ok false
+  massert b
+  let o1 ← borrowed_local 2#u32
+  let b1 ← match o1 with
+             | none => ok true
+             | some _ => ok false
+  massert b1
+
+/- Unit test for [issue_1395_fieldless_adt_as_value::test_borrowed_local] -/
+#guard (test_borrowed_local).reducesTo ()
 
 end issue_1395_fieldless_adt_as_value

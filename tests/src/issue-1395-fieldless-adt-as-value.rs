@@ -1,4 +1,6 @@
 //@ [!lean] skip
+#![feature(register_tool)]
+#![register_tool(verify)]
 //! Test for issue https://github.com/AeneasVerif/aeneas/issues/1395
 //!
 //! A `&mut` loan is still live when a loop starts, so the values behind it
@@ -32,4 +34,17 @@ pub fn borrowed_local(n: u32) -> Option<()> {
         i += 1;
     }
     x
+}
+
+// Guards: the Lean runs these with `#guard`, so the value of each function is checked.
+#[verify::test]
+fn test_array() {
+    assert!(matches!(array(0), [None, Some(())]));
+    assert!(matches!(array(1), [None, Some(())]));
+}
+
+#[verify::test]
+fn test_borrowed_local() {
+    assert!(matches!(borrowed_local(0), None));
+    assert!(matches!(borrowed_local(2), None));
 }
