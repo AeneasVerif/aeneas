@@ -61,7 +61,7 @@ def array_loop
 def array (n : Std.U32) : Result (Array (Option Unit) 2#usize) := do
   let a ←
     Array.update (Array.make 2#usize [ some (), some () ] : Array (Option Unit)
-      2#usize) 0#usize ()
+      2#usize) 0#usize none
   array_loop n a 0#u32
 
 /-- [issue_1395_fieldless_adt_as_value::peek]:
@@ -97,7 +97,7 @@ def borrowed_local_loop
     Source: 'tests/src/issue-1395-fieldless-adt-as-value.rs', lines 25:0-35:1
     Visibility: public -/
 def borrowed_local (n : Std.U32) : Result (Option Unit) := do
-  borrowed_local_loop n () 0#u32
-  ok ()
+  borrowed_local_loop n none 0#u32
+  ok none
 
 end issue_1395_fieldless_adt_as_value
