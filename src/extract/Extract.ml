@@ -1361,6 +1361,30 @@ and extract_lets (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
               F.pp_print_string fmt "let";
               F.pp_print_space fmt ());
             let ctx = extract_tpat span ctx fmt ~is_let:true ~inside:false lv in
+            (* In Lean, comparisons are propositions, which get coerced to
+               booleans when the expected type is known. If we bind the result
+               of a branching expression, the type of the bound variable is only
+               known by unification, and Lean may infer [Prop] instead of [Bool]
+               (for instance in [let b ← if c then ok true else ok (x > y)]),
+               after which [if b then ...] fails because [b] is not decidable.
+               We thus annotate the binder. *)
+            let annotate_bool =
+              backend () = Lean
+              && monadic && lv.ty = mk_bool_ty
+              && (match lv.pat with
+                | POpen _ -> true
+                | _ -> false)
+              &&
+              match (unmeta re).e with
+              | Switch _ | Let _ -> true
+              | _ -> false
+            in
+            if annotate_bool then (
+              F.pp_print_space fmt ();
+              F.pp_print_string fmt ":";
+              F.pp_print_space fmt ();
+              extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside:false
+                lv.ty);
             F.pp_print_space fmt ();
             let eq =
               match backend () with
@@ -1828,7 +1852,9 @@ let extract_fun_parameters (space : bool ref) (ctx : extraction_ctx)
 let extract_fun_input_parameters_types (span : span) (ctx : extraction_ctx)
     (fmt : F.formatter) (inputs : ty list) : unit =
   let extract_param (ty : ty) : unit =
-    let inside = false in
+    (* If the parameter is itself a function, we need parentheses: we want
+       [(a -> b) -> c], not [a -> b -> c] *)
+    let inside = is_arrow_ty ty in
     extract_ty span ctx fmt TypeDeclId.TreeSet.empty ~inside ty;
     F.pp_print_space fmt ();
     extract_arrow fmt ();
