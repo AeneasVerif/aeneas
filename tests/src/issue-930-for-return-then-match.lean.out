@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/issue_930_for_return_then_match.llbc
+[[91mError[39m] Could not match the contexts
+Source: 'tests/src/issue-930-for-return-then-match.rs', lines 16:21-18:23
+Compiler source: interp/InterpJoin.ml, line 1571
+
