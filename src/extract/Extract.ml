@@ -1007,8 +1007,9 @@ and extract_function_call (span : Meta.span) (ctx : extraction_ctx)
               let trans_fun =
                 match lp_id with
                 | None -> trans_fun.f
-                | Some (lp_id, true) -> Pure.LoopId.nth trans_fun.bodies lp_id
-                | Some (lp_id, false) -> Pure.LoopId.nth trans_fun.loops lp_id
+                | Some (lp_id, is_body) ->
+                    [%silent_unwrap] span
+                      (find_loop_decl trans_fun lp_id is_body)
               in
               let explicit = trans_fun.signature.explicit_info in
               Some (adjust_explicit_info explicit false generics)
