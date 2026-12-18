@@ -204,6 +204,16 @@ type names_map = {
           debugging messages: if there is a name clash, it is useful to know
           precisely which identifiers are mapped to the same name... *)
   names_set : StringSet.t;
+  names_roots : StringSet.t;
+      (** The first component of the qualified names in [names_set] (for
+          instance: ["state"] for ["state.account.Account"]).
+
+          In Lean, a local variable shadows the namespaces which have the same
+          name: if there is a local variable [state], then
+          [state.account.Account] is elaborated as a projection of this
+          variable. We use this set to make sure the names we generate for the
+          variables do not collide with such namespaces (see
+          {!basename_to_unique}). *)
 }
 
 let empty_names_map : names_map =
@@ -211,7 +221,15 @@ let empty_names_map : names_map =
     id_to_name = IdMap.empty;
     name_to_id = StringMap.empty;
     names_set = StringSet.empty;
+    names_roots = StringSet.empty;
   }
+
+(** If [name] is a qualified name (ex.: ["state.account.Account"]), register its
+    first component (ex.: ["state"]) in the set of roots. *)
+let names_roots_add (name : string) (roots : StringSet.t) : StringSet.t =
+  match String.index_opt name '.' with
+  | Some i when i > 0 -> StringSet.add (String.sub name 0 i) roots
+  | _ -> roots
 
 (** Small helper to update an LLBC name by using a rename attribute *)
 let rename_llbc_name (rename : string) (llbc_name : llbc_name) : llbc_name =
@@ -287,7 +305,8 @@ let names_map_add_unchecked ((id, span) : id * Meta.span option) (name : string)
   let id_to_name = IdMap.add id name nm.id_to_name in
   let name_to_id = StringMap.add name (id, span) nm.name_to_id in
   let names_set = StringSet.add name nm.names_set in
-  { id_to_name; name_to_id; names_set }
+  let names_roots = names_roots_add name nm.names_roots in
+  { id_to_name; name_to_id; names_set; names_roots }
 
 let names_map_add (id_to_string : id -> string) ((id, span) : id * span option)
     (name : string) (nm : names_map) : names_map =
@@ -1303,7 +1322,9 @@ let initialize_names_maps () : names_maps =
    * Also note that we don't need this mapping for keywords: we insert keywords only
    * to check collisions. *)
   let id_to_name = IdMap.empty in
-  let names_map = { id_to_name; name_to_id; names_set } in
+  let names_map =
+    { id_to_name; name_to_id; names_set; names_roots = StringSet.empty }
+  in
   let unsafe_names_map = empty_unsafe_names_map in
   let strict_names_map = empty_names_map in
   (* For debugging - we are creating bindings for builtin types and functions, so
@@ -2124,6 +2145,12 @@ let basename_to_unique (ctx : extraction_ctx) (name : string) =
        the backend allows such collisions *)
     StringSet.mem s ctx.names_maps.names_map.names_set
     || StringSet.mem s ctx.names_maps.strict_names_map.names_set
+    (* In Lean, a local variable shadows the namespaces which have the same
+       name: we must not use the first component of a qualified name (see
+       [names_map.names_roots]). *)
+    || backend () = Lean
+       && (StringSet.mem s ctx.names_maps.names_map.names_roots
+          || StringSet.mem s ctx.names_maps.strict_names_map.names_roots)
   in
   basename_to_unique_aux collision name_append_index name
 
