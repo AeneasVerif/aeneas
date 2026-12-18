@@ -1,5 +1,4 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 //! Test for issue https://github.com/AeneasVerif/aeneas/issues/1349
 //!
 //! One loop exit returns `None` and another `Some(r)` with `r` a shared

@@ -1,5 +1,0 @@
-[[92mInfo[39m ] Imported: tests/llbc/issue_1349_shared_borrow_exits.llbc
-[[91mError[39m] Internal error, please file an issue
-Source: 'tests/src/issue-1349-shared-borrow-exits.rs', lines 14:4-23:1
-Compiler source: interp/Invariants.ml, line 623
-

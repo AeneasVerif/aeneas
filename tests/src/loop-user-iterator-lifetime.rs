@@ -1,5 +1,4 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 // A loop over a user iterator whose type has a lifetime parameter. The
 // abstraction introduced by the join of the loop contexts holds the shared
 // borrow of the slice which `It` stores, and gives it the type of a
