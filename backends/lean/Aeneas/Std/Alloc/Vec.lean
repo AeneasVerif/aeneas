@@ -625,6 +625,8 @@ def core.clone.CloneallocvecVec {T : Type _} (cloneInst : core.clone.Clone T) :
   clone := alloc.vec.CloneVec.clone cloneInst
 }
 
+/-- `<Vec<T> as PartialEq<Vec<U>>>::eq` is `self[..] == other[..]`: like the slice
+    comparison, it calls the `ne` of the elements, not their `eq`. -/
 @[expose, rust_fun
   "alloc::vec::partial_eq::{core::cmp::PartialEq<alloc::vec::Vec<@T>, alloc::vec::Vec<@U>>}::eq"
   (keepParams := [true, true, false, false])]
@@ -632,7 +634,7 @@ def alloc.vec.partial_eq.PartialEqVec.eq
   {T : Type _} {U : Type _} (PartialEqInst : core.cmp.PartialEq T U)
   (v0 : alloc.vec.Vec T) (v1 : alloc.vec.Vec U) : Result Bool :=
   if v0.length = v1.length then
-    List.allM (fun (x0, x1) => PartialEqInst.eq x0 x1) (List.zip v0.val v1.val)
+    List.allM (fun (x0, x1) => do let b ← PartialEqInst.ne x0 x1; ok (¬ b)) (List.zip v0.val v1.val)
   else .ok false
 
 @[expose, rust_fun
