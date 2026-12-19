@@ -313,11 +313,15 @@ type abs_db_scope_id = int [@@deriving show, eq, ord]
 type abs_bvar_id = AbsBVarId.id [@@deriving show, eq, ord]
 type abs_fvar_id = AbsFVarId.id [@@deriving show, eq, ord]
 
-let ( abs_fvar_id_counter,
-      marked_abs_fvar_ids,
-      marked_abs_fvar_ids_insert_from_int,
-      fresh_abs_fvar_id ) =
-  AbsFVarId.fresh_marked_stateful_generator ()
+(** The counter for the free variables of the abstraction expressions.
+
+    It is global, and so shared by the functions translated in parallel: it must
+    be atomic. Otherwise two domains can generate the same id, and two variables
+    of a pattern can be mixed up. *)
+let abs_fvar_id_counter : int Atomic.t = Atomic.make 0
+
+let fresh_abs_fvar_id () : abs_fvar_id =
+  AbsFVarId.of_int (Atomic.fetch_and_add abs_fvar_id_counter 1)
 
 (** The [Id] module for dummy variables in environments.
 
