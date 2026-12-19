@@ -223,6 +223,20 @@ let ctx_lookup_type_decl (span : Meta.span) (ctx : eval_ctx)
     "Could not lookup type declaration, probably because of a previous error \
      or an --exclude option"
 
+(** Lookup a type declaration whose fields we need. Raise an error if the type
+    is opaque: Charon's helpers would raise [Invalid_argument], which the error
+    recovery doesn't catch. *)
+let ctx_lookup_type_decl_with_fields (span : Meta.span) (ctx : eval_ctx)
+    (tid : TypeDeclId.id) : type_decl =
+  let def = ctx_lookup_type_decl span ctx tid in
+  if def.kind = Opaque then
+    [%craise] span
+      ("Can not access the fields of a value of type '"
+      ^ name_to_string (crate_to_fmt_env ctx.crate) def.item_meta.name
+      ^ "' because this type is opaque (it may have been marked as opaque, or \
+         it may come from another crate and have private fields)");
+  def
+
 let ctx_lookup_fun_decl (span : Meta.span) (ctx : eval_ctx) (fid : FunDeclId.id)
     : fun_decl =
   [%unwrap_opt_span] (Some span)
@@ -619,7 +633,7 @@ let ctx_filter_abs (f : abs -> bool) (ctx : eval_ctx) : eval_ctx =
 let ctx_type_get_instantiated_variants_fields_types (span : Meta.span)
     (ctx : eval_ctx) (def_id : TypeDeclId.id) (generics : generic_args) :
     (VariantId.id option * ty list) list =
-  let def = ctx_lookup_type_decl span ctx def_id in
+  let def = ctx_lookup_type_decl_with_fields span ctx def_id in
   Substitute.type_decl_get_instantiated_variants_fields_types span def generics
 
 (** Same as [ctx_type_get_instantiated_variants_fields_types], but also erases
@@ -639,7 +653,7 @@ let ctx_type_get_instantiated_variants_fields_etypes (span : Meta.span)
 let ctx_type_get_instantiated_field_types (span : Meta.span) (ctx : eval_ctx)
     (def_id : TypeDeclId.id) (opt_variant_id : VariantId.id option)
     (generics : generic_args) : ty list =
-  let def = ctx_lookup_type_decl span ctx def_id in
+  let def = ctx_lookup_type_decl_with_fields span ctx def_id in
   Substitute.type_decl_get_instantiated_field_types def opt_variant_id generics
 
 (** Same as [ctx_type_get_instantiated_field_types] but also erases the regions
