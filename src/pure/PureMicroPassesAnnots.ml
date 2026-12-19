@@ -78,8 +78,14 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
         let next = visit ty next in
         { e with e = Let (monadic, pat, bound, next) }
     | Switch (discr, body) ->
-        (* We consider that the type of the discriminant is unknown *)
-        let discr = visit hole discr in
+        (* The discriminant of an [if] is a boolean. We consider that the type
+           of the discriminant of a [match] is unknown. *)
+        let discr_ty =
+          match body with
+          | If _ -> mk_bool_ty
+          | Match _ -> hole
+        in
+        let discr = visit discr_ty discr in
         let body = visit_switch_body ty body in
         { e with e = Switch (discr, body) }
     | Loop _ ->
@@ -303,9 +309,12 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
               | Fun fid -> begin compute_known_tys_from_fun_id qualif fid end
               | Unop unop -> begin
                   match unop with
+                  | Not None -> (known_f_ty, mk_known (), false)
                   | Not _ | Neg _ | Cast _ | ArrayToSlice ->
                       (known_f_ty, known_args_tys, false)
                 end
+              | Binop (BoolAnd | BoolOr | BoolXor) ->
+                  (known_f_ty, mk_known (), false)
               | Binop _ -> (known_f_ty, known_args_tys, false)
             end
           | Global _ -> (f.ty, mk_known (), false)
@@ -379,7 +388,20 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
     in
     let f = visit f_ty f in
     let e = [%add_loc] mk_apps span f args in
-    if need_annot then mk_type_annot e else e
+    (* Lean: the comparisons and the boolean negation are printed as
+       propositions ([x = y], [¬ b]), which Lean converts to booleans only if
+       it knows that a boolean is expected. If the type is unknown (e.g., the
+       branch of an [if] bound by a monadic let-binding, or the argument of a
+       polymorphic function), we annotate them. *)
+    let is_prop =
+      match f.e with
+      | Qualif { id = FunOrOp (Binop (Eq _ | Lt _ | Le _ | Ge _ | Gt _)); _ }
+      | Qualif { id = FunOrOp (Unop (Not None)); _ } -> true
+      | _ -> false
+    in
+    if need_annot || (is_prop && ty = hole && Config.backend () = Lean) then
+      mk_type_annot e
+    else e
   and visit_switch_body (ty : ty) (body : switch_body) : switch_body =
     match body with
     | If (e1, e2) -> If (visit ty e1, visit ty e2)
