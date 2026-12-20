@@ -773,6 +773,34 @@ let extract_type_decl_register_names (ctx : extraction_ctx) (def : type_decl) :
     | Some info -> info.extract_name
   in
   let ctx = ctx_add span (TypeId (TAdtId def.def_id)) def_name ctx in
+  let is_tuple_struct =
+    TypesUtils.type_decl_from_decl_id_is_tuple_struct
+      ctx.trans_ctx.type_ctx.type_infos def.def_id
+  in
+  let ctx =
+    if Option.is_none def.builtin_info then
+      let home =
+        if !Config.split_files && def.kind = Opaque then AtRoot else InNamespace
+      in
+      let ctx =
+        ctx_register_lean_decl ~home (TypeId (TAdtId def.def_id)) def_name ctx
+      in
+      if not is_tuple_struct then
+        if def.kind <> Opaque then
+          ctx_add_lean_inductive_name ~home def_name ctx
+        else if home = AtRoot then
+          (* Under [-split-files], an opaque root-level type is provided by the
+             user in [TypesExternal.lean], typically as a [structure] or
+             [inductive], generating inductive auxiliary constants and a default
+             [.mk] constructor at Lean root. *)
+          let mk_name = def_name ^ ".mk" in
+          let ctx = ctx_add_lean_inductive_name ~home def_name ctx in
+          let ctx = ctx_add_lean_decls ~home [ mk_name ] ctx in
+          ctx_add_lean_ctor_name ~home mk_name ctx
+        else ctx
+      else ctx
+    else ctx
+  in
   (* Compute and register:
    * - the variant names, if this is an enumeration
    * - the field names, if this is a structure
@@ -852,12 +880,42 @@ let extract_type_decl_register_names (ctx : extraction_ctx) (def : type_decl) :
           let ctx =
             match backend () with
             | Lean ->
-                ctx_add_adt_projector_names def_name (List.map snd field_names)
-                  ctx
+                let field_name_list = List.map snd field_names in
+                let ctx =
+                  ctx_add_adt_projector_names def_name field_name_list ctx
+                in
+                if Option.is_none def.builtin_info then
+                  let is_rec =
+                    match
+                      TypeDeclId.TreeMap.find_opt def.def_id
+                        ctx.trans_ctx.type_ctx.type_infos
+                    with
+                    | Some info -> info.TypesAnalysis.is_rec
+                    | None -> false
+                  in
+                  let proj_names =
+                    List.map (fun f -> def_name ^ "." ^ f) field_name_list
+                  in
+                  let simp_lemma_names =
+                    if is_rec then
+                      List.map
+                        (fun f -> def_name ^ "." ^ f ^ "._simpLemma_")
+                        field_name_list
+                    else []
+                  in
+                  ctx_add_lean_decls (proj_names @ simp_lemma_names) ctx
+                else ctx
             | _ -> ctx
           in
           (* Add the constructor name *)
-          ctx_add span (StructId (TAdtId def.def_id)) cons_name ctx
+          let ctx = ctx_add span (StructId (TAdtId def.def_id)) cons_name ctx in
+          if Option.is_none def.builtin_info then
+            let ctx =
+              ctx_register_lean_decl ~home:InNamespace
+                (StructId (TAdtId def.def_id)) cons_name ctx
+            in
+            ctx_add_lean_ctor_name cons_name ctx
+          else ctx
       | Enum variants ->
           let variant_names =
             match def.builtin_info with
@@ -894,10 +952,22 @@ let extract_type_decl_register_names (ctx : extraction_ctx) (def : type_decl) :
                   ^ ": expected builtin information about an enumeration, got:\n"
                   ^ show_builtin_type_info info)
           in
-          List.fold_left
-            (fun ctx (vid, vname) ->
-              ctx_add span (VariantId (TAdtId def.def_id, vid)) vname ctx)
-            ctx variant_names
+          let ctx =
+            List.fold_left
+              (fun ctx (vid, vname) ->
+                let id = VariantId (TAdtId def.def_id, vid) in
+                let ctx = ctx_add span id vname ctx in
+                if Option.is_none def.builtin_info then
+                  let ctx =
+                    ctx_register_lean_decl ~home:InNamespace id vname ctx
+                  in
+                  ctx_add_lean_ctor_name vname ctx
+                else ctx)
+              ctx variant_names
+          in
+          if Option.is_none def.builtin_info && variants <> [] then
+            ctx_add_lean_decls [ def_name ^ ".read_discriminant" ] ctx
+          else ctx
       | Opaque ->
           (* Nothing to do *)
           ctx
@@ -1489,12 +1559,19 @@ let extract_type_decl_gen (ctx : extraction_ctx) (fmt : F.formatter)
   let is_opaque_coq = backend () = Coq && is_opaque in
   let use_forall = is_opaque_coq && def.generics <> empty_generic_params in
   (* Retrieve the definition name *)
-  let def_name = ctx_get_local_type span def.def_id ctx in
+  let raw_def_name = ctx_get_raw (Some span) (TypeId (TAdtId def.def_id)) ctx in
+  let def_name = escape_name raw_def_name in
+  let decl_group =
+    TypeDeclId.TreeSet.fold
+      (fun id acc -> IdSet.add (TypeId (TAdtId id)) acc)
+      type_decl_group IdSet.empty
+  in
+  let ctx_decl = ctx_enter_lean_decl ~decl_group raw_def_name ctx in
   (* Add the type and const generic params - note that we need those bindings only for the
    * body translation (they are not top-level) *)
   let ctx_body, type_params, cg_params, trait_clauses =
     ctx_add_generic_params span def.item_meta.name Item def.llbc_generics
-      def.generics ctx
+      def.generics ctx_decl
   in
   (* Add a break before *)
   if backend () <> HOL4 || not (decl_is_first_from_group kind) then
@@ -1856,14 +1933,27 @@ let extract_type_decl_record_field_projectors (ctx : extraction_ctx)
           ctx_add_var decl.item_meta.span "x" (FVarId.of_int 1) ctx
         in
         (* Name of the ADT *)
-        let def_name = ctx_get_local_type decl.item_meta.span decl.def_id ctx in
-        (* Name of the ADT constructor. As we are in the struct case, we only have
-           one constructor *)
-        let cons_name =
-          ctx_get_struct decl.item_meta.span (TAdtId decl.def_id) ctx
+        let raw_def_name =
+          ctx_get_raw (Some decl.item_meta.span) (TypeId (TAdtId decl.def_id))
+            ctx
         in
+        let def_name = escape_name raw_def_name in
 
         let extract_field_proj (field_id : FieldId.id) (_ : field) : unit =
+          let raw_field_name =
+            ctx_get_raw (Some decl.item_meta.span)
+              (FieldId (TAdtId decl.def_id, field_id))
+              ctx
+          in
+          let ctx =
+            ctx_enter_lean_decl (raw_def_name ^ "." ^ raw_field_name) ctx
+          in
+          let def_ty_ref =
+            ctx_get_local_type decl.item_meta.span decl.def_id ctx
+          in
+          let cons_name =
+            ctx_get_struct decl.item_meta.span (TAdtId decl.def_id) ctx
+          in
           F.pp_print_space fmt ();
           (* Outer box for the projector definition *)
           F.pp_open_hvbox fmt 0;
@@ -1911,7 +2001,7 @@ let extract_type_decl_record_field_projectors (ctx : extraction_ctx)
           F.pp_print_space fmt ();
           F.pp_print_string fmt ":";
           F.pp_print_space fmt ();
-          F.pp_print_string fmt def_name;
+          F.pp_print_string fmt def_ty_ref;
           List.iter
             (fun p ->
               F.pp_print_space fmt ();
@@ -2045,13 +2135,22 @@ let extract_type_decl_record_field_projectors_simp_lemmas (ctx : extraction_ctx)
             decl.llbc_generics decl.generics ctx
         in
         (* Name of the ADT *)
-        let def_name = ctx_get_local_type span decl.def_id ctx in
-        (* Name of the ADT constructor. As we are in the struct case, we only have
-           one constructor *)
-        let cons_name = ctx_get_struct span (TAdtId decl.def_id) ctx in
+        let raw_def_name =
+          ctx_get_raw (Some span) (TypeId (TAdtId decl.def_id)) ctx
+        in
+        let def_name = escape_name raw_def_name in
 
         let extract_field_proj_simp_lemma (field_id : FieldId.id) (_ : field) :
             unit =
+          let raw_field_name =
+            ctx_get_raw (Some span) (FieldId (TAdtId decl.def_id, field_id)) ctx
+          in
+          let ctx =
+            ctx_enter_lean_decl
+              (raw_def_name ^ "." ^ raw_field_name ^ "._simpLemma_")
+              ctx
+          in
+          let cons_name = ctx_get_struct span (TAdtId decl.def_id) ctx in
           F.pp_print_space fmt ();
           (* Outer box for the projector definition *)
           F.pp_open_hvbox fmt 0;
