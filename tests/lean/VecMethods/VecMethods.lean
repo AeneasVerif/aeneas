@@ -21,13 +21,13 @@ set_option maxRecDepth 2048
 namespace vec_methods
 
 /-- [vec_methods::new_is_empty]:
-    Source: 'tests/src/vec-methods.rs', lines 10:0-13:1
+    Source: 'tests/src/vec-methods.rs', lines 14:0-17:1
     Visibility: public -/
 def new_is_empty : Result Bool := do
   alloc.vec.Vec.is_empty (alloc.vec.Vec.new Std.I32)
 
 /-- [vec_methods::test_new_is_empty]:
-    Source: 'tests/src/vec-methods.rs', lines 16:0-18:1
+    Source: 'tests/src/vec-methods.rs', lines 20:0-22:1
     Visibility: public -/
 def test_new_is_empty : Result Unit := do
   let b ← new_is_empty
@@ -37,14 +37,14 @@ def test_new_is_empty : Result Unit := do
 #guard (test_new_is_empty).reducesTo ()
 
 /-- [vec_methods::pushed_is_empty]:
-    Source: 'tests/src/vec-methods.rs', lines 20:0-24:1
+    Source: 'tests/src/vec-methods.rs', lines 24:0-28:1
     Visibility: public -/
 def pushed_is_empty : Result Bool := do
   let v ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.I32) 1#i32
   alloc.vec.Vec.is_empty v
 
 /-- [vec_methods::test_pushed_is_empty]:
-    Source: 'tests/src/vec-methods.rs', lines 27:0-29:1
+    Source: 'tests/src/vec-methods.rs', lines 31:0-33:1
     Visibility: public -/
 def test_pushed_is_empty : Result Unit := do
   let b ← pushed_is_empty
@@ -54,7 +54,7 @@ def test_pushed_is_empty : Result Unit := do
 #guard (test_pushed_is_empty).reducesTo ()
 
 /-- [vec_methods::first_or]:
-    Source: 'tests/src/vec-methods.rs', lines 32:0-38:1
+    Source: 'tests/src/vec-methods.rs', lines 36:0-42:1
     Visibility: public -/
 def first_or
   (v : alloc.vec.Vec Std.U32) (default : Std.U32) : Result Std.U32 := do
@@ -66,7 +66,7 @@ def first_or
       0#usize
 
 /-- [vec_methods::test_first_or]:
-    Source: 'tests/src/vec-methods.rs', lines 41:0-46:1
+    Source: 'tests/src/vec-methods.rs', lines 45:0-50:1
     Visibility: public -/
 def test_first_or : Result Unit := do
   let left_val ← first_or (alloc.vec.Vec.new Std.U32) 7#u32
@@ -77,5 +77,157 @@ def test_first_or : Result Unit := do
 
 /- Unit test for [vec_methods::test_first_or] -/
 #guard (test_first_or).reducesTo ()
+
+/-- [vec_methods::pop_example]:
+    Source: 'tests/src/vec-methods.rs', lines 52:0-59:1
+    Visibility: public -/
+def pop_example : Result ((Option Std.I32) × (alloc.vec.Vec Std.I32)) := do
+  let vec ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.I32) 1#i32
+  let vec1 ← alloc.vec.Vec.push vec 2#i32
+  let vec2 ← alloc.vec.Vec.push vec1 3#i32
+  alloc.vec.Vec.pop vec2
+
+/-- [vec_methods::test_pop_example]:
+    Source: 'tests/src/vec-methods.rs', lines 62:0-68:1
+    Visibility: public -/
+def test_pop_example : Result Unit := do
+  let (last, vec) ← pop_example
+  let b ←
+    match last with
+    | none => ok false
+    | some i => match i with
+                | 3#iscalar => ok true
+                | _ => ok false
+  massert b
+  let i := alloc.vec.Vec.len vec
+  massert (i = 2#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I32) vec
+      0#usize
+  massert (i1 = 1#i32)
+  let i2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.I32) vec
+      1#usize
+  massert (i2 = 2#i32)
+
+/- Unit test for [vec_methods::test_pop_example] -/
+#guard (test_pop_example).reducesTo ()
+
+/-- [vec_methods::pop_empty]:
+    Source: 'tests/src/vec-methods.rs', lines 71:0-75:1
+    Visibility: public -/
+def pop_empty : Result ((Option Std.I32) × (alloc.vec.Vec Std.I32)) := do
+  alloc.vec.Vec.pop (alloc.vec.Vec.new Std.I32)
+
+/-- [vec_methods::test_pop_empty]:
+    Source: 'tests/src/vec-methods.rs', lines 78:0-82:1
+    Visibility: public -/
+def test_pop_empty : Result Unit := do
+  let (last, vec) ← pop_empty
+  let b := core.option.Option.is_none last
+  massert b
+  let b1 ← alloc.vec.Vec.is_empty vec
+  massert b1
+
+/- Unit test for [vec_methods::test_pop_empty] -/
+#guard (test_pop_empty).reducesTo ()
+
+/-- [vec_methods::pop_push]:
+    Source: 'tests/src/vec-methods.rs', lines 85:0-89:1
+    Visibility: public -/
+def pop_push (v : alloc.vec.Vec Std.U32) : Result (alloc.vec.Vec Std.U32) := do
+  let (o, v1) ← alloc.vec.Vec.pop v
+  match o with
+  | none => ok v1
+  | some x => alloc.vec.Vec.push v1 x
+
+/-- [vec_methods::test_pop_push]:
+    Source: 'tests/src/vec-methods.rs', lines 92:0-102:1
+    Visibility: public -/
+def test_pop_push : Result Unit := do
+  let v ← pop_push (alloc.vec.Vec.new Std.U32)
+  let b ← alloc.vec.Vec.is_empty v
+  massert b
+  let v1 ← alloc.vec.Vec.push v 3#u32
+  let v2 ← alloc.vec.Vec.push v1 4#u32
+  let v3 ← pop_push v2
+  let i := alloc.vec.Vec.len v3
+  massert (i = 2#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) v3
+      0#usize
+  massert (i1 = 3#u32)
+  let i2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) v3
+      1#usize
+  massert (i2 = 4#u32)
+
+/- Unit test for [vec_methods::test_pop_push] -/
+#guard (test_pop_push).reducesTo ()
+
+/-- [vec_methods::pop_all]: loop body 0:
+    Source: 'tests/src/vec-methods.rs', lines 107:4-109:5
+    Visibility: public -/
+@[rust_loop_body]
+def pop_all_loop.body
+  (v : alloc.vec.Vec Std.U32) (out : alloc.vec.Vec Std.U32) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32))
+    ((alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32)))
+  := do
+  let (o, v1) ← alloc.vec.Vec.pop v
+  match o with
+  | none => ok (done (out, v1))
+  | some x => let out1 ← alloc.vec.Vec.push out x
+              ok (cont (v1, out1))
+
+/-- [vec_methods::pop_all]: loop 0:
+    Source: 'tests/src/vec-methods.rs', lines 107:4-109:5
+    Visibility: public -/
+@[rust_loop]
+def pop_all_loop
+  (v : alloc.vec.Vec Std.U32) (out : alloc.vec.Vec Std.U32) :
+  Result ((alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32))
+  := do
+  loop
+    (fun (v1, out1) => pop_all_loop.body v1 out1)
+    (v, out)
+
+/-- [vec_methods::pop_all]:
+    Source: 'tests/src/vec-methods.rs', lines 105:0-111:1
+    Visibility: public -/
+@[reducible]
+def pop_all
+  (v : alloc.vec.Vec Std.U32) :
+  Result ((alloc.vec.Vec Std.U32) × (alloc.vec.Vec Std.U32))
+  := do
+  pop_all_loop v (alloc.vec.Vec.new Std.U32)
+
+/-- [vec_methods::test_pop_all]:
+    Source: 'tests/src/vec-methods.rs', lines 114:0-125:1
+    Visibility: public -/
+def test_pop_all : Result Unit := do
+  let v ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U32) 1#u32
+  let v1 ← alloc.vec.Vec.push v 2#u32
+  let v2 ← alloc.vec.Vec.push v1 3#u32
+  let (out, v3) ← pop_all v2
+  let b ← alloc.vec.Vec.is_empty v3
+  massert b
+  let i := alloc.vec.Vec.len out
+  massert (i = 3#usize)
+  let i1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) out
+      0#usize
+  massert (i1 = 3#u32)
+  let i2 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) out
+      1#usize
+  massert (i2 = 2#u32)
+  let i3 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) out
+      2#usize
+  massert (i3 = 1#u32)
+
+/- Unit test for [vec_methods::test_pop_all] -/
+#guard (test_pop_all).reducesTo ()
 
 end vec_methods
