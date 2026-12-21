@@ -463,7 +463,9 @@ let rec extract_ty (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
   | TLiteral lty -> extract_literal_type ctx fmt lty
   | TArrow (arg_ty, ret_ty) ->
       if inside then F.pp_print_string fmt "(";
-      extract_rec ~inside:false arg_ty;
+      (* If the argument is itself a function, we need parentheses: we want
+         [(a -> b) -> c], not [a -> b -> c] *)
+      extract_rec ~inside:(is_arrow_ty arg_ty) arg_ty;
       F.pp_print_space fmt ();
       extract_arrow fmt ();
       F.pp_print_space fmt ();
