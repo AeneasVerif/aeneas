@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/array_write_then_loop.llbc
+[[91mError[39m] Unimplemented
+Source: 'tests/src/array-write-then-loop.rs', lines 18:4-21:5
+Compiler source: interp/InterpMatchCtxs.ml, line 420
+

@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/issue_1186_array_of_slices.llbc
+[[91mError[39m] Found a case of unsupported nested borrows
+Source: 'tests/src/issue-1186-array-of-slices.rs', lines 16:4-18:5
+Compiler source: interp/InterpBorrows.ml, line 2060
+
