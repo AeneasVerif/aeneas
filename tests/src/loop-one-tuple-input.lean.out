@@ -1,5 +1,0 @@
-[[92mInfo[39m ] Imported: tests/llbc/loop_one_tuple_input.llbc
-[[91mError[39m] Internal error, please file an issue
-Source: 'tests/src/loop-one-tuple-input.rs', lines 20:0-25:1
-Compiler source: pure/PureMicroPassesLoops.ml, line 925
-

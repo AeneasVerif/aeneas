@@ -1,5 +1,4 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 #![feature(register_tool)]
 #![register_tool(verify)]
 //! Regression test: a loop whose only input has a tuple type.

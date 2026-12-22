@@ -5,7 +5,7 @@ open PureMicroPassesBase
 (** Helper for [decompose_loops]: for the case when we convert a loop to a
     recursive function, update the occurrences of continue and break. *)
 let update_rec_continue_breaks (ctx : ctx) (def : fun_decl) (loop_func : texpr)
-    (constant_inputs : texpr list) (e : texpr) : texpr =
+    (constant_inputs : texpr list) ~(single_input : bool) (e : texpr) : texpr =
   let span = def.item_meta.span in
 
   let rec update (e : texpr) : texpr =
@@ -30,6 +30,14 @@ let update_rec_continue_breaks (ctx : ctx) (def : fun_decl) (loop_func : texpr)
                 ^ string_of_int (List.length args)
                 ^ "\n- args:\n"
                 ^ String.concat "\n\n" (List.map (texpr_to_string ctx) args)];
+              (* If the loop has a single input of type tuple, the argument of
+                 [Continue] is this input: it was decomposed into its fields,
+                 while the loop function has one parameter for it. *)
+              let args =
+                if single_input && List.length args > 1 then
+                  [ mk_simpl_tuple_texpr span args ]
+                else args
+              in
               let args = constant_inputs @ args in
               rebind ([%add_loc] mk_apps span loop_func args))
             else if variant_id = loop_result_break_id then (
@@ -890,7 +898,7 @@ let compute_loop_input_output_rel (span : Meta.span) (ctx : ctx) (loop : loop) :
         | None ->
             (* We need to visit the sub-expressions *)
             super#visit_texpr env e
-        | Some ({ variant_id; args; _ }, _) ->
+        | Some ({ variant_id; args; arg; _ }, _) ->
             [%ldebug
               "- outputs:\n"
               ^ Print.list_to_string ~sep:"\n"
@@ -922,6 +930,16 @@ let compute_loop_input_output_rel (span : Meta.span) (ctx : ctx) (loop : loop) :
               | [ input ] when input.ty = mk_unit_ty ->
                   List.iter (fun l -> l := mk_unit_texpr :: !l) inputs
               | _ ->
+                  (* If the loop has a single input, the argument of [Continue]
+                     is this input. If it has type tuple, the arguments were
+                     decomposed by type into one element per field (see
+                     [opt_destruct_loop_result_decompose_outputs]), while
+                     [inputs] has one element: we use the argument itself. *)
+                  let args =
+                    match inputs with
+                    | [ _ ] -> [ arg ]
+                    | _ -> args
+                  in
                   [%sanity_check] span (List.length inputs = List.length args);
                   (* Update the input map *)
                   Collections.List.iter
@@ -1140,7 +1158,16 @@ let filter_loop_useless_inputs_outputs_update_continue_break (span : Meta.span)
                 let outputs = filter keep_outputs outputs in
                 rebind (mk_break_texpr span continue_ty outputs)
               else if variant_id = loop_result_continue_id then
-                (* We leave the expression unchanged but have to modify its type *)
+                (* We leave the expression unchanged but have to modify its type.
+
+                   If the loop has a single input, the argument of [Continue] is
+                   this input: if it has type tuple, it was decomposed into its
+                   fields, while [keep_inputs] has one element. We recompose it. *)
+                let outputs =
+                  match keep_inputs with
+                  | [ _ ] -> [ mk_simpl_tuple_texpr span outputs ]
+                  | _ -> outputs
+                in
                 let inputs = filter keep_inputs outputs in
                 rebind (mk_continue_texpr span inputs break_ty)
               else (
@@ -3105,6 +3132,7 @@ let decompose_loops_aux (ctx : ctx) (def : fun_decl) (body : fun_body) :
         let body =
           update_rec_continue_breaks ctx def loop_func
             (List.map mk_texpr_from_fvar constant_inputs)
+            ~single_input:(List.length loop.inputs = 1)
             loop_body.loop_body
         in
         body

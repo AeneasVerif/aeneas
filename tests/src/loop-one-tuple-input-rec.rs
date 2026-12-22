@@ -1,6 +1,5 @@
 //@ [!lean] skip
 //@ [lean] aeneas-args=-loops-to-rec
-//@ [lean] known-failure
 #![feature(register_tool)]
 #![register_tool(verify)]
 //! Regression test: a loop whose only input has a tuple type, translated to a recursive function.
