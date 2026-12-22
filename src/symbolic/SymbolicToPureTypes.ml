@@ -761,8 +761,8 @@ and compute_raw_fun_effect_info (span : Meta.span option)
     gives the correct behavior. *)
 and translate_inst_fun_sig_to_decomposed_fun_type (span : Meta.span option)
     (decls_ctx : C.decls_ctx) (fun_id : fn_ptr_kind) (sg : A.inst_fun_sig)
-    (uninst_output : Types.ty) (input_names : string option list) :
-    decomposed_fun_type =
+    (uninst_inputs : Types.ty list) (uninst_output : Types.ty)
+    (input_names : string option list) : decomposed_fun_type =
   [%ltrace
     let ctx = Print.Contexts.decls_ctx_to_fmt_env decls_ctx in
     "- sg.regions_hierarchy: "
@@ -965,8 +965,52 @@ and translate_inst_fun_sig_to_decomposed_fun_type (span : Meta.span option)
       { back_effect_info with can_fail = back_effect_info.can_fail && b }
     in
     let outputs = compute_back_outputs_for_gid gid in
+    let is_unit_outputs =
+      List.for_all
+        (fun (_, tys) -> List.for_all (fun (_, ty) -> ty = mk_unit_ty) tys)
+        outputs
+    in
+    (* When a backward group has no inputs and all its outputs are unit (e.g. from
+       `&mut ()`), filter it out only if the uninstantiated signature also has
+       syntactically unit mutable borrows for this region group, so a generic
+       `fn f<T>(x: &mut T)` called with `T = ()` keeps its backward output. *)
+    let rec uninst_borrows_for_gid_are_unit (uninst_ty : T.ty) (inst_ty : T.ty) :
+        bool =
+      match (uninst_ty, inst_ty) with
+      | T.TRef (_, uninst_rty, RMut), T.TRef (r, inst_rty, RMut) ->
+          let ok_here =
+            if get_region_group r = gid then
+              Charon.TypesUtils.ty_is_unit uninst_rty
+            else true
+          in
+          ok_here && uninst_borrows_for_gid_are_unit uninst_rty inst_rty
+      | T.TRef (_, uninst_rty, RShared), T.TRef (_, inst_rty, RShared) ->
+          uninst_borrows_for_gid_are_unit uninst_rty inst_rty
+      | T.TAdt { id = id1; generics = g1; _ }, T.TAdt { id = id2; generics = g2; _ }
+        when id1 = id2 && List.length g1.types = List.length g2.types ->
+          List.for_all2 uninst_borrows_for_gid_are_unit g1.types g2.types
+      | T.TVar _, _ ->
+          (* The borrow comes from instantiating a type parameter (e.g.
+             [Fn<Args>] with [Args = (..., &mut (), ...)]): the callee's
+             uninstantiated signature has no mutable borrow for this region. *)
+          true
+      | _, T.TRef (r, _, RMut) -> get_region_group r <> gid
+      | _ ->
+          not
+            (TypesUtils.ty_has_mut_borrow_for_region_in_pred
+               decls_ctx.type_ctx.type_infos
+               (fun r -> get_region_group r = gid)
+               inst_ty)
+    in
+    let all_uninst_unit =
+      outputs = []
+      || (is_unit_outputs
+         && List.length uninst_inputs = List.length sg.inputs
+         && List.for_all2 uninst_borrows_for_gid_are_unit uninst_inputs
+              sg.inputs)
+    in
     let filter =
-      !Config.simplify_merged_fwd_backs && inputs = [] && outputs = []
+      !Config.simplify_merged_fwd_backs && inputs = [] && all_uninst_unit
     in
     let info = { inputs; outputs; effect_info = back_effect_info; filter } in
     (gid, info)
@@ -1042,7 +1086,7 @@ and translate_fun_sigs (span : span option) (decls_ctx : C.decls_ctx)
     (* Here the signature is not instantiated, so the uninstantiated output is
        simply the signature's output. *)
     translate_inst_fun_sig_to_decomposed_fun_type span decls_ctx fun_id inst_sg
-      inst_sg.output input_names
+      inst_sg.inputs inst_sg.output input_names
   in
   let dsg =
     { generics; llbc_generics = sg.item_binder_params; preds; fun_ty }
@@ -1167,8 +1211,7 @@ and compute_back_tys_with_info (dsg : Pure.decomposed_fun_type) :
           back_sg.outputs
       in
       (* Filter if necessary *)
-      if !Config.simplify_merged_fwd_backs && inputs = [] && outputs = [] then
-        None
+      if back_sg.filter then None
       else
         let output = mk_simpl_tuple_ty outputs in
         let output =
