@@ -1524,11 +1524,24 @@ let filter_loop_useless_inputs_outputs_update_loop_body (span : Meta.span)
   let compute_num keep n =
     List.length (List.filter (fun b -> b) (Collections.List.prefix n keep))
   in
+  let output_tys = filter keep_outputs loop.output_tys in
+  let num_output_values = compute_num keep_outputs loop.num_output_values in
+  (* If the only remaining output has type tuple, we flatten it: the arguments
+     of the breaks are decomposed according to their type (see
+     [opt_destruct_loop_result_decompose_outputs]), so we need one element per
+     field in [output_tys] (see also [simplify_loop_output_conts]). *)
+  let output_tys, num_output_values =
+    match output_tys with
+    | [ ty ] when num_output_values = 1 ->
+        let tys = try_destruct_tuple span ty in
+        (tys, List.length tys)
+    | _ -> (output_tys, num_output_values)
+  in
   let loop =
     {
       loop with
-      output_tys = filter keep_outputs loop.output_tys;
-      num_output_values = compute_num keep_outputs loop.num_output_values;
+      output_tys;
+      num_output_values;
       inputs = filter keep_inputs loop.inputs;
       num_input_conts = compute_num keep_inputs loop.num_input_conts;
       loop_body = body;
