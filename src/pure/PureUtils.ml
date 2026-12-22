@@ -1784,9 +1784,27 @@ let mk_visited_params_visitor () =
     For now, we only filter trait clauses of the shape [A : Allocator], while
     filtering the corresponding argument at the same time, so this should not be
     a problem, but it may be in the future. *)
-let compute_explicit_info (generics : Pure.generic_params) (input_tys : ty list)
-    : explicit_info =
-  let visitor, implicit_tys, implicit_cgs = mk_visited_params_visitor () in
+let compute_explicit_info
+    ?(unfold_tuple_struct : (TypeDeclId.id -> generic_args -> ty list option) option)
+    (generics : Pure.generic_params) (input_tys : ty list) : explicit_info =
+  let implicit_tys = ref Pure.TypeVarId.Set.empty in
+  let implicit_cgs = ref Pure.ConstGenericVarId.Set.empty in
+  let visitor =
+    object (self)
+      inherit [_] Pure.iter_type_decl as super
+      method! visit_type_var_id _ id =
+        implicit_tys := Pure.TypeVarId.Set.add id !implicit_tys
+      method! visit_const_generic_var_id _ id =
+        implicit_cgs := Pure.ConstGenericVarId.Set.add id !implicit_cgs
+      method! visit_TAdt env id g =
+        match (id, unfold_tuple_struct) with
+        | TAdtId tid, Some unfold -> (
+            match unfold tid g with
+            | Some field_tys -> List.iter (self#visit_ty env) field_tys
+            | None -> super#visit_TAdt env id g)
+        | _ -> super#visit_TAdt env id g
+    end
+  in
   List.iter (visitor#visit_trait_param ()) generics.trait_clauses;
   List.iter (visitor#visit_ty ()) input_tys;
   let make_explicit_ty (v : type_param) : Pure.explicit =

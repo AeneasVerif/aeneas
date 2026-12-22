@@ -1047,11 +1047,37 @@ and translate_fun_sigs (span : span option) (decls_ctx : C.decls_ctx)
   let dsg =
     { generics; llbc_generics = sg.item_binder_params; preds; fun_ty }
   in
-  translate_fun_sigs_from_decomposed dsg
+  translate_fun_sigs_from_decomposed decls_ctx dsg
 
-and translate_fun_sigs_from_decomposed (dsg : Pure.decomposed_fun_sig) :
-    fun_sigs =
-  let sg = translate_fun_sig_from_decomposed dsg in
+and unfold_tuple_struct_of_decls_ctx (decls_ctx : C.decls_ctx)
+    (tid : TypeDeclId.id) (generics : generic_args) : ty list option =
+  if
+    TypesUtils.type_decl_from_decl_id_is_tuple_struct
+      decls_ctx.type_ctx.type_infos tid
+  then
+    match TypeDeclId.Map.find_opt tid decls_ctx.type_ctx.type_decls with
+    | Some (Ok decl) -> (
+        match decl.kind with
+        | T.Struct ([] as fields) | T.Struct ([ _ ] as fields) ->
+            let decl_generics, _ =
+              translate_generic_params None decl.generics
+            in
+            let subst = make_subst_from_generics decl_generics generics in
+            let field_tys =
+              List.map
+                (fun (f : T.field) ->
+                  ty_substitute subst
+                    (translate_fwd_ty None decls_ctx f.field_ty))
+                fields
+            in
+            Some field_tys
+        | _ -> None)
+    | Some (Error _) | None -> None
+  else None
+
+and translate_fun_sigs_from_decomposed (decls_ctx : C.decls_ctx)
+    (dsg : Pure.decomposed_fun_sig) : fun_sigs =
+  let sg = translate_fun_sig_from_decomposed decls_ctx dsg in
   let ty = mk_arrows sg.inputs sg.output in
   { dsg; sg; ty }
 
@@ -1104,7 +1130,11 @@ and translate_trait_method_sig (decls_ctx : C.decls_ctx)
   let inputs = List.map (ty_substitute subst) flat_sig.inputs in
   let output = ty_substitute subst flat_sig.output in
 
-  let explicit_info = compute_explicit_info method_generics inputs in
+  let explicit_info =
+    compute_explicit_info
+      ~unfold_tuple_struct:(unfold_tuple_struct_of_decls_ctx decls_ctx)
+      method_generics inputs
+  in
   let known_from_trait_refs =
     compute_known_info explicit_info method_generics
   in
@@ -1200,7 +1230,8 @@ and compute_output_ty_from_decomposed (dsg : Pure.decomposed_fun_type) : ty =
   in
   mk_output_ty_from_effect_info effect_info output
 
-and translate_fun_sig_from_decomposed (dsg : Pure.decomposed_fun_sig) : fun_sig
+and translate_fun_sig_from_decomposed (decls_ctx : C.decls_ctx)
+    (dsg : Pure.decomposed_fun_sig) : fun_sig
     =
   let generics = dsg.generics in
   let llbc_generics = dsg.llbc_generics in
@@ -1220,7 +1251,11 @@ and translate_fun_sig_from_decomposed (dsg : Pure.decomposed_fun_sig) : fun_sig
     (inputs, output)
   in
   (* Compute which input type parameters are explicit/implicit *)
-  let explicit_info = compute_explicit_info generics inputs in
+  let explicit_info =
+    compute_explicit_info
+      ~unfold_tuple_struct:(unfold_tuple_struct_of_decls_ctx decls_ctx)
+      generics inputs
+  in
   let known_from_trait_refs = compute_known_info explicit_info generics in
   (* Put together *)
   {
