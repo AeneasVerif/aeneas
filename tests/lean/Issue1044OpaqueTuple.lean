@@ -52,8 +52,8 @@ def update_adjacent_loop.body
     let g1 ← Slice.index_usize into i3
     let (i4, i5) ← mul2 a.value g.value g1.value
     let into1 ← Slice.update into i ({ value := i4 } : GF16)
-    let s ← Slice.update into1 i3 ({ value := i5 } : GF16)
-    ok (cont (s, i1))
+    let into2 ← Slice.update into1 i3 ({ value := i5 } : GF16)
+    ok (cont (into2, i1))
   else ok (done into)
 
 /-- [issue_1044_opaque_tuple::update_adjacent]: loop 0:

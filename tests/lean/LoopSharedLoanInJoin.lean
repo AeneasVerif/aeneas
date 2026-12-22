@@ -45,8 +45,8 @@ def transform_loop.body
   | some i =>
     let i1 ← Array.index_usize data i
     let i2 ← lift (core.num.U64.wrapping_add i1 1#u64)
-    let a ← Array.update data i i2
-    ok (cont (iter1, a))
+    let data1 ← Array.update data i i2
+    ok (cont (iter1, data1))
 
 /-- [loop_shared_loan_in_join::transform]: loop 0:
     Source: 'tests/src/loop_shared_loan_in_join.rs', lines 25:4-27:5 -/
@@ -90,10 +90,10 @@ def State.extract_loop.body
            ok (a2, 0#u32, 0#usize)
       else ok (a, i1, lane_index)
     let i4 ← Array.index_usize a1 lane_index1
-    let s ← Slice.update result i2 i4
+    let result1 ← Slice.update result i2 i4
     let i5 ← i3 + 1#u32
     let lane_index2 ← lane_index1 + 1#usize
-    ok (cont (iter1, a1, i5, s, lane_index2))
+    ok (cont (iter1, a1, i5, result1, lane_index2))
 
 /-- [loop_shared_loan_in_join::{loop_shared_loan_in_join::State}::extract]: loop 0:
     Source: 'tests/src/loop_shared_loan_in_join.rs', lines 33:8-42:9
