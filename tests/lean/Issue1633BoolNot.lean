@@ -26,7 +26,7 @@ namespace issue_1633_bool_not
 def else_branch (b : Bool) (c : Bool) : Result Std.U32 := do
   let v ← if c
             then ok b
-            else ok (¬ b)
+            else ok (! b)
   if v
   then ok 1#u32
   else ok 0#u32
@@ -37,7 +37,7 @@ def else_branch (b : Bool) (c : Bool) : Result Std.U32 := do
 def tuple_in_if (flag : Bool) (c : Bool) : Result Bool := do
   let (b, n) ← if c
                  then ok (flag, 0#u8)
-                 else ok (¬ flag, 1#u8)
+                 else ok (! flag, 1#u8)
   if n = 0#u8
   then ok false
   else ok b
@@ -47,7 +47,7 @@ def tuple_in_if (flag : Bool) (c : Bool) : Result Bool := do
     Visibility: public -/
 def match_arm (x : Std.U32) (b : Bool) (c : Bool) : Result Std.U32 := do
   let v ← match x with
-            | 0#uscalar => ok (¬ b)
+            | 0#uscalar => ok (! b)
             | _ => ok c
   if v
   then ok 1#u32
@@ -59,7 +59,7 @@ def match_arm (x : Std.U32) (b : Bool) (c : Bool) : Result Std.U32 := do
 def tuple_in_match_arm (x : Std.U32) (b : Bool) (c : Bool) : Result Bool := do
   let (u, v) ←
     match x with
-    | 0#uscalar => ok (1#u32, ¬ b)
+    | 0#uscalar => ok (1#u32, ! b)
     | _ => ok (2#u32, c)
   if v
   then ok (u > 0#u32)
@@ -76,7 +76,7 @@ def id (x : Bool) : Result Bool := do
 def join_after_call (b : Bool) (c : Bool) (x : Std.U32) : Result Std.U32 := do
   let v ← if c
             then id b
-            else ok (¬ b)
+            else ok (! b)
   if v
   then x + 1#u32
   else ok x

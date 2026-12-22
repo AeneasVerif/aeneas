@@ -932,7 +932,11 @@ let unop_name (unop : unop) : string =
           | Some int_ty -> int_name int_ty ^ "_not")
       | Lean -> begin
           match ty with
-          | None -> "¬"
+          (* [!b] is [not b : Bool]. We don't use [¬ b]: it is
+             [Not (b = true)], a [Prop], which Lean reads as a [Bool] only
+             where it already expects one (a tuple or a joined branch is
+             elaborated without this information). *)
+          | None -> "!"
           | Some _ -> "~~~"
         end
       | Coq -> if Option.is_none ty then "negb" else "scalar_not"

@@ -48,7 +48,7 @@ def pushed_is_empty : Result Bool := do
     Visibility: public -/
 def test_pushed_is_empty : Result Unit := do
   let b ← pushed_is_empty
-  massert (¬ b)
+  massert (! b)
 
 /- Unit test for [vec_methods::test_pushed_is_empty] -/
 #guard (test_pushed_is_empty).reducesTo ()
