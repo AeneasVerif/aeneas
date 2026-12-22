@@ -78,8 +78,14 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
         let next = visit ty next in
         { e with e = Let (monadic, pat, bound, next) }
     | Switch (discr, body) ->
-        (* We consider that the type of the discriminant is unknown *)
-        let discr = visit hole discr in
+        (* We consider that the type of the discriminant is unknown, except
+           for the condition of an [if], which is a boolean *)
+        let discr_ty =
+          match body with
+          | If _ -> mk_bool_ty
+          | Match _ -> hole
+        in
+        let discr = visit discr_ty discr in
         let body = visit_switch_body ty body in
         { e with e = Switch (discr, body) }
     | Loop _ ->
@@ -303,10 +309,48 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
               | Fun fid -> begin compute_known_tys_from_fun_id qualif fid end
               | Unop unop -> begin
                   match unop with
+                  | Not None ->
+                      (* The operand of a boolean negation is a boolean *)
+                      (hole, [ mk_bool_ty ], false)
                   | Not _ | Neg _ | Cast _ | ArrayToSlice ->
                       (known_f_ty, known_args_tys, false)
                 end
-              | Binop _ -> (known_f_ty, known_args_tys, false)
+              | Binop binop -> begin
+                  (* The operands which are booleans, when the operation
+                     is an (in)equality *)
+                  let known_bools () =
+                    List.map
+                      (fun (arg : texpr) ->
+                        if arg.ty = mk_bool_ty then mk_bool_ty else hole)
+                      args
+                  in
+                  match binop with
+                  | BoolAnd | BoolOr | BoolXor ->
+                      (hole, [ mk_bool_ty; mk_bool_ty ], false)
+                  | Ne _ -> (hole, known_bools (), false)
+                  | Eq _ | Lt _ | Le _ | Ge _ | Gt _ ->
+                      (* In Lean, a comparison is a [Prop]. Lean turns it into
+                         a [Bool] only where it already expects a [Bool]:
+                         where the type is not known (the value of a [let],
+                         the branches of an [if] or a [match] bound by a
+                         [let], an argument whose type is an implicit type
+                         variable, etc.) the value stays a [Prop], and its
+                         later use as a [Bool] doesn't type-check. We thus
+                         annotate the comparison if we don't know its type
+                         from the context. Lean accepts a [Prop] as the
+                         condition of an [if] and as the operand of [=]
+                         (in the other positions where we consider the
+                         type as known, it expects a [Bool]). *)
+                      let args_tys =
+                        match binop with
+                        | Eq _ -> known_bools ()
+                        | _ -> known_args_tys
+                      in
+                      ( known_f_ty,
+                        args_tys,
+                        Config.backend () = Lean && ty <> mk_bool_ty )
+                  | _ -> (known_f_ty, known_args_tys, false)
+                end
             end
           | Global _ -> (f.ty, mk_known (), false)
           | AdtCons adt_cons_id -> begin

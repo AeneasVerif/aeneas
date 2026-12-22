@@ -26,7 +26,7 @@ namespace issue_920_bool_compare
 def else_branch (a : Std.U32) (b : Std.U32) (c : Bool) : Result Std.U32 := do
   let v ← if c
             then ok true
-            else ok (a < b)
+            else ok (a < b : Bool)
   if v
   then ok 1#u32
   else ok 0#u32
@@ -36,8 +36,8 @@ def else_branch (a : Std.U32) (b : Std.U32) (c : Bool) : Result Std.U32 := do
     Visibility: public -/
 def match_arms (flag : Bool) (a : Std.I64) (b : Std.I64) : Result Std.U32 := do
   let past ← if flag
-               then ok (a < b)
-               else ok (a > b)
+               then ok (a < b : Bool)
+               else ok (a > b : Bool)
   if past
   then ok 1#u32
   else ok 0#u32
@@ -55,7 +55,7 @@ inductive Kind where
     Visibility: public -/
 def first_arm (k : Kind) (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
   let v ← match k with
-            | Kind.Less => ok (a < b)
+            | Kind.Less => ok (a < b : Bool)
             | Kind.Any => ok true
   if v
   then ok 1#u32
@@ -67,7 +67,7 @@ def first_arm (k : Kind) (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
 def tuple_in_if (a : Std.U32) (b : Std.U32) (c : Bool) : Result Bool := do
   let (x, n) ← if c
                  then ok (true, 0#u8)
-                 else ok (a >= b, 1#u8)
+                 else ok ((a >= b : Bool), 1#u8)
   if n = 0#u8
   then ok false
   else ok x
@@ -95,7 +95,7 @@ def Access.overlaps (self : Access) (other : Access) : Result Bool := do
     then ok true
     else do
          let i1 ← Access.end other
-         ok (self.start >= i1)
+         ok (self.start >= i1 : Bool)
   ok (¬ b)
 
 /-- [issue_920_bool_compare::id]:
@@ -107,7 +107,7 @@ def id {T : Type _} (x : T) : Result T := do
     Source: 'tests/src/issue-920-bool-compare.rs', lines 86:0-93:1
     Visibility: public -/
 def generic_arg (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
-  let v ← id (a < b)
+  let v ← id (a < b : Bool)
   if v
   then ok 1#u32
   else ok 0#u32
@@ -118,7 +118,7 @@ def generic_arg (a : Std.U32) (b : Std.U32) : Result Std.U32 := do
 def some_in_if (a : Std.U32) (b : Std.U32) (c : Bool) : Result Std.U32 := do
   let o ← if c
             then ok none
-            else ok (some (a < b))
+            else ok (some (a < b : Bool))
   match o with
   | none => ok 0#u32
   | some b1 => if b1
@@ -129,9 +129,10 @@ def some_in_if (a : Std.U32) (b : Std.U32) (c : Bool) : Result Std.U32 := do
     Source: 'tests/src/issue-920-bool-compare.rs', lines 105:0-112:1
     Visibility: public -/
 def eq_of_comparisons (a : Std.I64) (b : Std.I64) : Result Std.U32 := do
-  let same ← if a = 0#i64
-               then ok true
-               else ok ((a > 0#i64) = (b > 0#i64))
+  let same ←
+    if a = 0#i64
+    then ok true
+    else ok ((a > 0#i64) = (b > 0#i64) : Bool)
   if same
   then ok 1#u32
   else ok 0#u32
@@ -148,7 +149,7 @@ def join_after_call
   (a : Std.U32) (b : Std.U32) (c : Bool) : Result Std.U32 := do
   let v ← if c
             then is_three a
-            else ok (a < b)
+            else ok (a < b : Bool)
   if v
   then ok 1#u32
   else ok 0#u32
@@ -157,7 +158,7 @@ def join_after_call
     Source: 'tests/src/issue-920-bool-compare.rs', lines 132:0-134:1
     Visibility: public -/
 def lt_of_comparisons (a : Std.U32) (b : Std.U32) : Result Bool := do
-  ok ((a < b) < (b < 7#u32))
+  ok ((a < b : Bool) < (b < 7#u32 : Bool))
 
 /-- [issue_920_bool_compare::pick]:
     Source: 'tests/src/issue-920-bool-compare.rs', lines 136:0-142:1 -/
