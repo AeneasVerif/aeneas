@@ -1,5 +1,5 @@
 [[92mInfo[39m ] Imported: tests/llbc/loop_shared_borrow_of_borrow_carried.llbc
-[[91mError[39m] Internal error, please file an issue
+[[91mError[39m] Found a case of unsupported nested borrows
 Source: 'tests/src/loop-shared-borrow-of-borrow-carried.rs', lines 14:4-17:5
-Compiler source: interp/InterpBorrows.ml, line 2293
+Compiler source: interp/InterpBorrows.ml, line 2060
 

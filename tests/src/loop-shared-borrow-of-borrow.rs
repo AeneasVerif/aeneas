@@ -1,5 +1,4 @@
 //@ [!lean] skip
-//@ [lean] known-failure
 #![feature(register_tool)]
 #![register_tool(verify)]
 //! A loop body calls a function that returns a shared borrow of a shared

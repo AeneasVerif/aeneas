@@ -1,5 +1,0 @@
-[[92mInfo[39m ] Imported: tests/llbc/loop_shared_borrow_of_borrow.llbc
-[[91mError[39m] Internal error, please file an issue
-Source: 'tests/src/loop-shared-borrow-of-borrow.rs', lines 17:4-20:5
-Compiler source: interp/InterpBorrows.ml, line 2293
-
