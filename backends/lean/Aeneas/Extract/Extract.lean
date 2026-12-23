@@ -215,7 +215,15 @@ def getLocalFileName : AttrM String := do
      Lean definitions, so we can simply reuse the original name. -/
   if found
   then pure (List.foldl (fun s0 s1 => s0 ++ "/" ++ s1) "Aeneas" out)
-  else pure name
+  else
+    /- Otherwise, we make the path relative to the working directory (the Lake package root)
+       when it lies below it. The file name ends up in the environment extensions, and thus
+       in the `.olean` files: an absolute path would make the build artifacts depend on the
+       location of the project on disk (which breaks, e.g., sharing build caches between
+       checkouts at different paths). -/
+    let cwd := (← IO.currentDir).toString
+    let pre := if cwd.endsWith "/" then cwd else cwd ++ "/"
+    if name.startsWith pre then pure (toString (name.drop pre.length)) else pure name
 
 structure Span where
   fileName : String
