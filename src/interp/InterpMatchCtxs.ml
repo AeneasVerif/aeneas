@@ -281,6 +281,17 @@ let compute_abs_borrows_loans_maps (span : Meta.span) (explore : abs -> bool)
     loan_proj_to_abs = !loan_proj_to_abs;
   }
 
+(** [true] if the two lists have the same length, hold the same symbolic value
+    ids, and all their projectors are empty. *)
+let consumed_are_same_and_empty (l0 : (mconsumed_symb * aproj) list)
+    (l1 : (mconsumed_symb * aproj) list) : bool =
+  List.length l0 = List.length l1
+  && List.for_all2
+       (fun ((m0, p0) : mconsumed_symb * aproj)
+            ((m1, p1) : mconsumed_symb * aproj) ->
+         m0.sv_id = m1.sv_id && p0 = AEmpty && p1 = AEmpty)
+       l0 l1
+
 (** Match two types during a join.
 
     TODO: probably don't need to take [match_regions] as input anymore. *)
@@ -579,6 +590,17 @@ module MakeMatcher (M : PrimMatcher) : Matcher = struct
             let proj_ty = M.match_rtys ctx0 ctx1 proj0.proj_ty proj1.proj_ty in
             M.match_aproj_loans match_rec ctx0 ctx1 v0.ty pm0 ploans0 v1.ty pm1
               ploans1 ty proj_ty
+        | ( AEndedProjLoans
+              { proj = sv0; consumed = consumed0; borrows = borrows0 },
+            AEndedProjLoans
+              { proj = sv1; consumed = consumed1; borrows = borrows1 } )
+          when pm0 = pm1 && sv0 = sv1 && borrows0 = [] && borrows1 = []
+               && consumed_are_same_and_empty consumed0 consumed1 ->
+            (* Two ended projectors of loans which are the same: same symbolic
+               value (kept as a meta-value), same given back values (also
+               meta-values), and nothing projected inside of them. There is no
+               live symbolic value id to match. *)
+            v0
         | _ -> [%craise_recover] M.recover M.span "Unreachable"
       end
     | _ ->
