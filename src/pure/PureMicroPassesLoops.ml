@@ -648,7 +648,6 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
             let fresh_output_values, fresh_output_conts, next =
               simplify_in vars loop_varset loop_conts next
             in
-            let fresh_outputs = fresh_output_values @ fresh_output_conts in
             [%ldebug
               "After calling simplify_in:" ^ "\n- fresh_output_values:\n"
               ^ Print.list_to_string ~sep:"\n" (texpr_to_string ctx)
@@ -724,10 +723,12 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
             in
 
             (* Update the signature *)
+            let old_num_output_values = loop.num_output_values in
             let num_output_values =
               List.length
                 (List.filter fst
                    (Collections.List.prefix loop.num_output_values keep_varsl))
+              + List.length fresh_output_values
             in
             let loop = { loop with num_output_values; output_tys; loop_body } in
             let loop : texpr =
@@ -735,19 +736,31 @@ let simplify_loop_output_conts (ctx : ctx) (def : fun_decl) =
             in
 
             (* Reconstruct the let-binding *)
-            let filtered_pats =
+            let filter_pats pats =
               List.filter_map
                 (fun ((keep, _), pat) -> if keep then Some pat else None)
-                (List.combine keep_varsl pats)
+                pats
             in
-            let new_pats =
+            let mk_fresh_pats outputs =
               List.map
                 (fun ((id, e) : _ * texpr) ->
-                  ({ id; basename = Some "back"; ty = e.ty } : fvar))
-                fresh_outputs
+                  mk_tpat_from_fvar None
+                    ({ id; basename = Some "back"; ty = e.ty } : fvar))
+                outputs
             in
-            let new_pats = List.map (mk_tpat_from_fvar None) new_pats in
-            let pats = filtered_pats @ new_pats in
+            (* The order must be the same as in the breaks and in the output
+               types: the fresh values are before the continuations we keep. *)
+            let value_pats, cont_pats =
+              Collections.List.split_at
+                (List.combine keep_varsl pats)
+                old_num_output_values
+            in
+            let pats =
+              filter_pats value_pats
+              @ mk_fresh_pats fresh_output_values
+              @ filter_pats cont_pats
+              @ mk_fresh_pats fresh_output_conts
+            in
             let pat = mk_simpl_tuple_pat pats in
             mk_closed_let span monadic pat loop next
         | _ ->
