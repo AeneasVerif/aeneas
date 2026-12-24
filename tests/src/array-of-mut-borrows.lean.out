@@ -1,5 +1,0 @@
-[[92mInfo[39m ] Imported: tests/llbc/array_of_mut_borrows.llbc
-[[91mError[39m] Internal error, please file an issue
-Source: 'tests/src/array-of-mut-borrows.rs', lines 11:12-11:15
-Compiler source: llbc/TypesAnalysis.ml, line 237
-

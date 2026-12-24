@@ -1,1 +1,5 @@
 [[92mInfo[39m ] Imported: tests/llbc/array_of_mut_borrows_struct_return.llbc
+[[91mError[39m] Arrays of mutable borrows built in a function body are not supported yet as function arguments or return values
+Source: 'tests/src/array-of-mut-borrows-struct-return.rs', lines 10:0-12:1
+Compiler source: symbolic/SymbolicToPureValues.ml, line 319
+

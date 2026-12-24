@@ -1,5 +1,5 @@
 [[92mInfo[39m ] Imported: tests/llbc/array_of_mut_borrows_return.llbc
-[[91mError[39m] Internal error, please file an issue
-Source: 'tests/src/array-of-mut-borrows-return.rs', lines 7:4-7:7
-Compiler source: llbc/TypesAnalysis.ml, line 237
+[[91mError[39m] Arrays of mutable borrows built in a function body are not supported yet as function arguments or return values
+Source: 'tests/src/array-of-mut-borrows-return.rs', lines 6:0-8:1
+Compiler source: symbolic/SymbolicToPureValues.ml, line 319
 
