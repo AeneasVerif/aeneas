@@ -93,6 +93,40 @@ type trait_impl_entry = {
 }
 [@@deriving to_yojson]
 
+(** Rust function which Aeneas maps to a definition of its Lean library instead
+    of translating it. *)
+type builtin_function_entry = {
+  def_id : int;  (** Charon [FunDeclId] reified to a plain int. *)
+  rust_name : string;  (** Fully-qualified Rust name (from [item_meta.name]). *)
+  pattern : string;  (** The name pattern of the builtin which matched. *)
+  lean_name : string;
+      (** The Lean name used at call sites. It resolves when the [Aeneas] and
+          [Aeneas.Std] namespaces are open. *)
+  can_fail : bool;  (** [true] when the Lean definition returns a [Result]. *)
+  lift : bool;
+      (** When [can_fail] is [false]: [true] when call sites still lift the
+          result to [Result]. *)
+  keep_params : bool list option;
+      (** Which type parameters the Lean definition keeps. [None]: all. *)
+  keep_trait_clauses : bool list option;
+      (** Which trait clauses the Lean definition keeps. [None]: all. *)
+}
+[@@deriving to_yojson]
+
+(** Rust trait implementation which Aeneas maps to a definition of its Lean
+    library instead of translating it. *)
+type builtin_trait_impl_entry = {
+  def_id : int;  (** Charon [TraitImplId] reified to a plain int. *)
+  rust_name : string;  (** Fully-qualified Rust name (from [item_meta.name]). *)
+  pattern : string;  (** The name pattern of the builtin which matched. *)
+  lean_name : string;  (** The Lean name used at use sites. *)
+  keep_params : bool list option;
+      (** Which type parameters the Lean definition keeps. [None]: all. *)
+  keep_trait_clauses : bool list option;
+      (** Which trait clauses the Lean definition keeps. [None]: all. *)
+}
+[@@deriving to_yojson]
+
 type envelope = {
   aeneas_version : string;
   charon_version : string;
@@ -104,6 +138,10 @@ type envelope = {
   globals : global_entry list;
   trait_decls : trait_decl_entry list;
   trait_impls : trait_impl_entry list;
+  builtin_functions : builtin_function_entry list;
+      (** The builtin functions the crate refers to, sorted by [def_id]. *)
+  builtin_trait_impls : builtin_trait_impl_entry list;
+      (** The builtin trait impls the crate refers to, sorted by [def_id]. *)
 }
 [@@deriving to_yojson]
 
@@ -122,6 +160,12 @@ type state = {
   mutable global_entries : global_entry list;
   mutable trait_decl_entries : trait_decl_entry list;
   mutable trait_impl_entries : trait_impl_entry list;
+  mutable builtin_function_entries :
+    builtin_function_entry Pure.FunDeclId.TreeMap.t;
+      (** A map rather than a list: the same builtin is met once per extracted
+          file. *)
+  mutable builtin_trait_impl_entries :
+    builtin_trait_impl_entry Pure.TraitImplId.TreeMap.t;
   mutable current_lean_file : string;
   mutable current_lean_namespace : string;
   mutable current_in_namespace : bool;
@@ -135,6 +179,8 @@ let make_state () : state =
     global_entries = [];
     trait_decl_entries = [];
     trait_impl_entries = [];
+    builtin_function_entries = Pure.FunDeclId.TreeMap.empty;
+    builtin_trait_impl_entries = Pure.TraitImplId.TreeMap.empty;
     current_lean_file = "";
     current_lean_namespace = "";
     current_in_namespace = true;
@@ -269,6 +315,59 @@ let trait_impl_entry_of_trait_impl (ctx : ExtractBase.extraction_ctx)
     impl_trait_is_builtin = Option.is_some impl_trait_decl.builtin_info;
   }
 
+let pattern_to_string (pat : NameMatcher.pattern) : string =
+  NameMatcher.pattern_to_string { tgt = TkPattern } pat
+
+let builtin_function_entry_of_fun_decl (ctx : ExtractBase.extraction_ctx)
+    (def : Pure.fun_decl) : builtin_function_entry =
+  let span = def.item_meta.span in
+  let pattern, (info : Pure.builtin_fun_info) =
+    [%unwrap_with_span] span
+      (TranslateCore.match_name_find_opt ctx.trans_ctx def.item_meta.name
+         (ExtractBuiltin.builtin_funs_with_patterns_map ()))
+      "Expected a builtin function"
+  in
+  {
+    def_id = Pure.FunDeclId.to_int def.def_id;
+    rust_name = ExtractBase.name_to_string ctx def.item_meta.name;
+    pattern = pattern_to_string pattern;
+    lean_name = info.extract_name;
+    can_fail = info.can_fail;
+    lift = info.lift;
+    keep_params = info.keep_params;
+    keep_trait_clauses = info.keep_trait_clauses;
+  }
+
+let builtin_trait_impl_entry_of_trait_impl (ctx : ExtractBase.extraction_ctx)
+    (def : Pure.trait_impl) : builtin_trait_impl_entry =
+  let span = def.item_meta.span in
+  (* Builtin trait impls are matched on the implemented trait and its generics,
+     as in [SymbolicToPure]. *)
+  let llbc_impl =
+    [%silent_unwrap] span
+      (Charon.GAstUtils.TraitImpls.find_opt def.def_id ctx.crate.trait_impls)
+  in
+  let trait_decl =
+    [%silent_unwrap] span
+      (Charon.GAstUtils.TraitDecls.find_opt llbc_impl.impl_trait.id
+         ctx.crate.trait_decls)
+  in
+  let pattern, (info : Pure.builtin_trait_impl_info) =
+    [%unwrap_with_span] span
+      (TranslateCore.match_name_with_generics_find_opt ctx.trans_ctx
+         trait_decl.item_meta.name llbc_impl.impl_trait.generics
+         (ExtractBuiltin.builtin_trait_impls_with_patterns_map ()))
+      "Expected a builtin trait implementation"
+  in
+  {
+    def_id = Pure.TraitImplId.to_int def.def_id;
+    rust_name = ExtractBase.name_to_string ctx def.item_meta.name;
+    pattern = pattern_to_string pattern;
+    lean_name = info.extract_name;
+    keep_params = info.keep_params;
+    keep_trait_clauses = info.keep_trait_clauses;
+  }
+
 (* ------------------------------------------------------------------------ *)
 (* Pipeline hooks (no-ops when -emit-json is off)                           *)
 (* ------------------------------------------------------------------------ *)
@@ -317,6 +416,31 @@ let record_trait_impl_if_enabled (ctx : ExtractBase.extraction_ctx)
     state.trait_impl_entries <-
       trait_impl_entry_of_trait_impl ctx def :: state.trait_impl_entries
 
+let record_builtin_fun_if_enabled (ctx : ExtractBase.extraction_ctx)
+    (def : Pure.fun_decl) : unit =
+  if
+    !Config.emit_json
+    && not
+         (Pure.FunDeclId.TreeMap.mem def.def_id state.builtin_function_entries)
+  then
+    state.builtin_function_entries <-
+      Pure.FunDeclId.TreeMap.add def.def_id
+        (builtin_function_entry_of_fun_decl ctx def)
+        state.builtin_function_entries
+
+let record_builtin_trait_impl_if_enabled (ctx : ExtractBase.extraction_ctx)
+    (def : Pure.trait_impl) : unit =
+  if
+    !Config.emit_json
+    && not
+         (Pure.TraitImplId.TreeMap.mem def.def_id
+            state.builtin_trait_impl_entries)
+  then
+    state.builtin_trait_impl_entries <-
+      Pure.TraitImplId.TreeMap.add def.def_id
+        (builtin_trait_impl_entry_of_trait_impl ctx def)
+        state.builtin_trait_impl_entries
+
 (* ------------------------------------------------------------------------ *)
 (* Writing                                                                  *)
 (* ------------------------------------------------------------------------ *)
@@ -342,6 +466,13 @@ let write_if_enabled ~(crate_name : string) : string option =
         globals = List.rev state.global_entries;
         trait_decls = List.rev state.trait_decl_entries;
         trait_impls = List.rev state.trait_impl_entries;
+        (* [bindings] lists the entries by increasing [def_id] *)
+        builtin_functions =
+          List.map snd
+            (Pure.FunDeclId.TreeMap.bindings state.builtin_function_entries);
+        builtin_trait_impls =
+          List.map snd
+            (Pure.TraitImplId.TreeMap.bindings state.builtin_trait_impl_entries);
       };
     Some path
   end
