@@ -467,7 +467,7 @@ theorem pseudo_random_spec {T} {h : Hash T}
   generalize 0#u32 = x
   revert x
   dspec_induction pseudo_random_loop
-  intros loop' ih x
+  intros loop' _ ih x
   simp only
   simp
   by_cases ((↑x : Nat) < 100)

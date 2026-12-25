@@ -12,7 +12,7 @@ open Result ScalarElab
 Rust defines `is_power_of_two` on the unsigned integers only. -/
 
 @[expose] def UScalar.is_power_of_two (x : UScalar ty) : Result Bool :=
-  ok x.val.isPowerOfTwo
+  ok x.val.IsPowerOfTwo
 
 @[expose, rust_fun "core::num::{u8}::is_power_of_two"]
 def core.num.U8.is_power_of_two (x : U8) : Result Bool := UScalar.is_power_of_two x
@@ -33,13 +33,13 @@ def core.num.U128.is_power_of_two (x : U128) : Result Bool := UScalar.is_power_o
 def core.num.Usize.is_power_of_two (x : Usize) : Result Bool := UScalar.is_power_of_two x
 
 theorem UScalar.is_power_of_two.spec (x : UScalar ty) :
-    UScalar.is_power_of_two x ⦃ (b : Bool) => b = x.val.isPowerOfTwo ⦄ := by
+    UScalar.is_power_of_two x ⦃ (b : Bool) => b = x.val.IsPowerOfTwo ⦄ := by
   simp only [UScalar.is_power_of_two, eq_iff_iff, WP.spec_ok, decide_eq_true_eq]
 
 uscalar
 @[step]
 theorem core.num.«%S».is_power_of_two.spec (x : «%S») :
-    core.num.«%S».is_power_of_two x ⦃ (b : Bool) => b = x.val.isPowerOfTwo ⦄ :=
+    core.num.«%S».is_power_of_two x ⦃ (b : Bool) => b = x.val.IsPowerOfTwo ⦄ :=
   UScalar.is_power_of_two.spec x
 
 end Aeneas.Std
