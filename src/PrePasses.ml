@@ -2288,6 +2288,20 @@ let anon_consts_to_calls (crate : crate) : crate =
                     | None -> super#visit_Constant env cv)
                 | _ -> super#visit_Constant env cv
 
+              (* Reading the whole constant: we move the fresh temporary
+                 rather than copying it, as the constant may hold a mutable
+                 borrow (e.g., the promoted [&mut []] of
+                 [mem::replace(&mut self.0, &mut [])]), which can't be
+                 copied. The temporary is used only once. *)
+              method! visit_operand env (op : operand) =
+                match op with
+                | Copy ({ kind = PlaceGlobal gref; ty }, _)
+                | Read { kind = PlaceGlobal gref; ty } -> (
+                    match call_initializer gref ty with
+                    | Some dest -> Move dest
+                    | None -> super#visit_operand env op)
+                | _ -> super#visit_operand env op
+
               method! visit_place env (p : place) =
                 match p.kind with
                 | PlaceGlobal gref -> (
