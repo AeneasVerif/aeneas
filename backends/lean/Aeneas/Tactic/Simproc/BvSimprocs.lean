@@ -68,51 +68,51 @@ section
 open Aeneas.Std
 
 -- UScalar: ~~~0 = maxVal
-example : ~~~(0#u8 : U8) = 255#u8 := by native_decide
-example : ~~~(0#u16 : U16) = 65535#u16 := by native_decide
-example : ~~~(0#u32 : U32) = 4294967295#u32 := by native_decide
-example : ~~~(0#u64 : U64) = 18446744073709551615#u64 := by native_decide
-example : ~~~(0#u128 : U128) = 340282366920938463463374607431768211455#u128 := by native_decide
+example : ~~~(0#u8 : U8) = 255#u8 := by decide
+example : ~~~(0#u16 : U16) = 65535#u16 := by decide
+example : ~~~(0#u32 : U32) = 4294967295#u32 := by decide
+example : ~~~(0#u64 : U64) = 18446744073709551615#u64 := by decide
+example : ~~~(0#u128 : U128) = 340282366920938463463374607431768211455#u128 := by decide
 
 -- UScalar: ~~~maxVal = 0
-example : ~~~(255#u8 : U8) = 0#u8 := by native_decide
-example : ~~~(65535#u16 : U16) = 0#u16 := by native_decide
-example : ~~~(4294967295#u32 : U32) = 0#u32 := by native_decide
-example : ~~~(18446744073709551615#u64 : U64) = 0#u64 := by native_decide
-example : ~~~(340282366920938463463374607431768211455#u128 : U128) = 0#u128 := by native_decide
+example : ~~~(255#u8 : U8) = 0#u8 := by decide
+example : ~~~(65535#u16 : U16) = 0#u16 := by decide
+example : ~~~(4294967295#u32 : U32) = 0#u32 := by decide
+example : ~~~(18446744073709551615#u64 : U64) = 0#u64 := by decide
+example : ~~~(340282366920938463463374607431768211455#u128 : U128) = 0#u128 := by decide
 
 -- UScalar: arbitrary literals
-example : ~~~(42#u8 : U8) = 213#u8 := by native_decide
-example : ~~~(1#u32 : U32) = 4294967294#u32 := by native_decide
-example : ~~~(0xF0#u8 : U8) = 0x0F#u8 := by native_decide
+example : ~~~(42#u8 : U8) = 213#u8 := by decide
+example : ~~~(1#u32 : U32) = 4294967294#u32 := by decide
+example : ~~~(0xF0#u8 : U8) = 0x0F#u8 := by decide
 
 -- IScalar: ~~~0 = -1
-example : ~~~(0#i8 : I8) = (-1)#i8 := by native_decide
-example : ~~~(0#i16 : I16) = (-1)#i16 := by native_decide
-example : ~~~(0#i32 : I32) = (-1)#i32 := by native_decide
-example : ~~~(0#i64 : I64) = (-1)#i64 := by native_decide
-example : ~~~(0#i128 : I128) = (-1)#i128 := by native_decide
+example : ~~~(0#i8 : I8) = (-1)#i8 := by decide
+example : ~~~(0#i16 : I16) = (-1)#i16 := by decide
+example : ~~~(0#i32 : I32) = (-1)#i32 := by decide
+example : ~~~(0#i64 : I64) = (-1)#i64 := by decide
+example : ~~~(0#i128 : I128) = (-1)#i128 := by decide
 
 -- IScalar: ~~~(-1) = 0
-example : ~~~((-1)#i8 : I8) = 0#i8 := by native_decide
-example : ~~~((-1)#i16 : I16) = 0#i16 := by native_decide
-example : ~~~((-1)#i32 : I32) = 0#i32 := by native_decide
-example : ~~~((-1)#i64 : I64) = 0#i64 := by native_decide
-example : ~~~((-1)#i128 : I128) = 0#i128 := by native_decide
+example : ~~~((-1)#i8 : I8) = 0#i8 := by decide
+example : ~~~((-1)#i16 : I16) = 0#i16 := by decide
+example : ~~~((-1)#i32 : I32) = 0#i32 := by decide
+example : ~~~((-1)#i64 : I64) = 0#i64 := by decide
+example : ~~~((-1)#i128 : I128) = 0#i128 := by decide
 
 -- IScalar: arbitrary literals
-example : ~~~(1#i8 : I8) = (-2)#i8 := by native_decide
-example : ~~~(42#i32 : I32) = (-43)#i32 := by native_decide
-example : ~~~((-42)#i32 : I32) = 41#i32 := by native_decide
-example : ~~~(127#i8 : I8) = (-128)#i8 := by native_decide
+example : ~~~(1#i8 : I8) = (-2)#i8 := by decide
+example : ~~~(42#i32 : I32) = (-43)#i32 := by decide
+example : ~~~((-42)#i32 : I32) = 41#i32 := by decide
+example : ~~~(127#i8 : I8) = (-128)#i8 := by decide
 
 -- Large values
-example : ~~~(0xDEADBEEF#u64 : U64) = 0xFFFFFFFF21524110#u64 := by native_decide
-example : ~~~(0xCAFEBABE#u32 : U32) = 0x35014541#u32 := by native_decide
+example : ~~~(0xDEADBEEF#u64 : U64) = 0xFFFFFFFF21524110#u64 := by decide
+example : ~~~(0xCAFEBABE#u32 : U32) = 0x35014541#u32 := by decide
 example : ~~~(170141183460469231731687303715884105727#i128 : I128) =
-  (-170141183460469231731687303715884105728)#i128 := by native_decide
+  (-170141183460469231731687303715884105728)#i128 := by decide
 example : ~~~(0xFFFFFFFFFFFFFFFF#u128 : U128) =
-  0xFFFFFFFFFFFFFFFF0000000000000000#u128 := by native_decide
-example : ~~~(1000000000000000000#u64 : U64) = 17446744073709551615#u64 := by native_decide
+  0xFFFFFFFFFFFFFFFF0000000000000000#u128 := by decide
+example : ~~~(1000000000000000000#u64 : U64) = 17446744073709551615#u64 := by decide
 
 end
