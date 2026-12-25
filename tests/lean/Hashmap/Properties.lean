@@ -225,7 +225,6 @@ theorem new_with_capacity_spec
     simp_all
   split_conjs <;> try grind
   · grind [al_v, v]
-  · simp_all [alloc.vec.Vec.len]
   · grind [al_v, v]
   · grind [HashMap.v]
   · simp [lookup]

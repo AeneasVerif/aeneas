@@ -73,8 +73,7 @@ meta def explore_term (incr : String) (e : Expr) : MetaM Unit :=
 
 meta def explore_decl (n : Name) : TermElabM Unit := do
   logInfo m!"Name: {n}"
-  let env ← getEnv
-  let decl := env.constants.find! n
+  let decl ← getConstInfo n
   match decl with
   | .defnInfo val =>
      logInfo m!"About to explore defn: {decl.name}"

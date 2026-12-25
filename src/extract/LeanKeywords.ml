@@ -15,6 +15,7 @@ let lean_keywords : string list =
     "allow_unused_tactic";
     "as";
     "assert!";
+    "assertInstancesCommuteLiftImpl";
     "assert_not_exists";
     "assert_not_imported";
     "assumeInstancesCommuteDummy";
