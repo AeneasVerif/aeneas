@@ -1,1 +1,0 @@
-../../../documentation/skills/aeneas-lean-core.instructions.md

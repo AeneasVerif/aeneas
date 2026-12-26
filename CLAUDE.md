@@ -5,20 +5,17 @@ Aeneas translates Rust programs to pure Lean code for formal verification.
 ## Skill Files
 
 All detailed instructions for AI agents live in `documentation/skills/`. These are
-the **source of truth** — they are symlinked to `.github/instructions/` (for GitHub
-Copilot) and `.claude/skills/` (for Claude Code). **Always edit files in
-`documentation/skills/`**; changes propagate automatically through the symlinks.
+the **source of truth** — they are symlinked to `.agents/skills/` (OpenAI Codex,
+Gemini CLI / Antigravity, Agent Skills standard), `.claude/skills/` (Anthropic
+Claude Code), `.github/skills/`, and `.github/instructions/` (GitHub Copilot).
+**Always edit files in `documentation/skills/`** and run `bash scripts/sync-skills.sh`
+when adding, renaming, or removing skills.
 
 | Skill file | Covers |
 |---|---|
+| `aeneas-lean-proofs` | **Start here for Lean 4 proofs:** concise reference for `@[step]`, go-to idioms, tactics, `#decompose`, banned tactics, and `lean-beam` MCP workflow |
 | `aeneas-compiler-dev` | Dev workflow, formatting, tests, error macros, **skill file structure**, **build rules** |
-| `aeneas-lean-core` | Translation model, spec patterns, tactic reference, pitfalls |
-| `aeneas-tactics-quickref` | Tactic decision tree, banned tactics, combinations |
-| `lean-lsp-mcp` | lean-lsp-mcp MCP tools for interactive proof development |
-| `launching-proof-agents` | Multi-agent proof orchestration, review gates |
-| `verification-campaigns` | Planning and executing large verification campaigns |
-| `proof-patterns` | Worked proof examples (loops, dot products, comparisons) |
-| `aeneas-crypto-verification` | Crypto-specific proof strategies (Montgomery, NTT, etc.) |
+| `skill-file-authoring` | Rules for writing, editing, and maintaining skill files (`scripts/sync-skills.sh`) |
 
 ## Key Documentation
 
