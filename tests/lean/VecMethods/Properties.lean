@@ -27,3 +27,8 @@ theorem first_or_spec (v : alloc.vec.Vec Std.U32) (d : Std.U32) :
   grind
 
 end vec_methods
+
+-- Downstream proofs can unfold List.resize in the postcondition of Vec.resize_spec.
+example {α : Type u} (l : List α) (n : Nat) (x : α) :
+    l.resize n x = l.take n ++ List.replicate (n - l.length) x := by
+  simp [List.resize]
