@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/issue_1647_opaque_field.llbc
+[[91mError[39m] Can not access the fields of a value of type 'issue_1647_opaque_field::ext::Wrapper' because this type is opaque (it may have been marked as opaque, or it may come from another crate and have private fields)
+Source: 'tests/src/issue-1647-opaque-field.rs', lines 16:4-16:7
+Compiler source: interp/InterpExpansion.ml, line 289
+
