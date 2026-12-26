@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/generic_mut_borrows.llbc
+[[91mError[39m] Unsupported: call to 'TraitClause0::next' with type arguments containing mutable borrows: the instantiated signature has 2 backward function(s) (number of arguments: 0, 1) while the function was translated with 1 backward function(s) (number of arguments: 0). The updates of the borrows hidden in the type arguments would be lost. This requires monomorphizing the callee, which is not supported yet.
+Source: 'tests/src/generic-mut-borrows.rs', lines 12:0-16:1
+Compiler source: symbolic/SymbolicToPureExpressions.ml, line 497
+

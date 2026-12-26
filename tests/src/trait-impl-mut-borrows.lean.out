@@ -1,0 +1,5 @@
+[[92mInfo[39m ] Imported: tests/llbc/trait_impl_mut_borrows.llbc
+[[91mError[39m] Unsupported: can not translate the trait implementation 'trait_impl_mut_borrows::{impl core::ops::deref::DerefMut<u32> for trait_impl_mut_borrows::Wrapper<'a>}': its method 'deref_mut' has 2 backward function(s) (number of arguments: 1, 1), while the declaration of the method in the trait has 1 backward function(s) (number of arguments: 1). This happens when the implemented types contain mutable borrows (e.g., an implementation for `&mut T`, or for a structure with `&mut` fields): the method then has backward functions for those borrows, which the trait declaration (where `Self` and the trait parameters are opaque) can not account for. The method itself is translated and can be called directly, but the trait instance is not generated.
+Source: 'tests/src/trait-impl-mut-borrows.rs', lines 26:0-30:1
+Compiler source: Translate.ml, line 385
+
