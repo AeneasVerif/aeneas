@@ -1,0 +1,1 @@
+../../../documentation/skills/aeneas-lean-proofs.instructions.md
