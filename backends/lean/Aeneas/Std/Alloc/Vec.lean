@@ -1,5 +1,6 @@
 /- `alloc::vec` -/
 module
+import all Aeneas.Data.List.List
 public import Lean
 public import Lean.Meta.Tactic.Simp
 public import Init.Data.List.Basic
@@ -388,8 +389,11 @@ end alloc.vec
 def alloc.vec.from_elem
   {T : Type _} (cloneInst : core.clone.Clone T)
   (x : T) (n : Usize) : Result (alloc.vec.Vec T) := do
-  let l ← List.clone cloneInst.clone (List.replicate n.val x)
-  ok (.from l.val (by have := l.property; scalar_tac))
+  if n.val = 0 then
+    ok (Vec.new T)
+  else
+    let copies ← List.clone cloneInst.clone (List.replicate (n.val - 1) x)
+    ok (.from (copies.val ++ [x]) (by scalar_tac))
 
 @[step]
 theorem alloc.vec.from_elem_spec {T : Type _} (cloneInst : core.clone.Clone T)
@@ -398,9 +402,13 @@ theorem alloc.vec.from_elem_spec {T : Type _} (cloneInst : core.clone.Clone T)
   v.val = List.replicate n.val x ∧
   v.length = n.val ⦄ := by
   unfold from_elem
-  apply spec_bind (@List.clone_spec _ cloneInst.clone (List.replicate n.val x) (by intros; simp_all))
-  intro l hl
-  simp [hl]
+  split
+  . simp [*]
+  . apply spec_bind (@List.clone_spec _ cloneInst.clone
+      (List.replicate (n.val - 1) x) (by intros; simp_all))
+    intro copies hc
+    simp [hc.1, ← List.replicate_succ']
+    scalar_tac
 
 /-- What `vec![x; n]` expands to. -/
 @[expose, rust_fun "alloc::vec::from_elem_global"]
@@ -456,11 +464,11 @@ def core.ops.deref.DerefMutVec {T : Type _} :
 @[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::resize" (keepParams := [true,false])]
 def alloc.vec.Vec.resize {T : Type _} (cloneInst : core.clone.Clone T)
   (v : alloc.vec.Vec T) (new_len : Usize) (value : T) : Result (alloc.vec.Vec T) := do
-  if new_len.val < v.length then
+  if h : new_len.val ≤ v.length then
     ok (.from (v.val.resize new_len value) (by scalar_tac))
   else
-    let value ← cloneInst.clone value
-    ok (.from (v.val.resize new_len value) (by scalar_tac))
+    let copies ← List.clone cloneInst.clone (List.replicate (new_len.val - v.length - 1) value)
+    ok (.from (v.val ++ copies.val ++ [value]) (by scalar_tac))
 
 @[step]
 theorem alloc.vec.Vec.resize_spec {T} (cloneInst : core.clone.Clone T)
@@ -471,7 +479,15 @@ theorem alloc.vec.Vec.resize_spec {T} (cloneInst : core.clone.Clone T)
   rw [resize]
   split
   . simp
-  . simp [*]
+  . apply spec_bind (@List.clone_spec _ cloneInst.clone
+      (List.replicate (new_len.val - v.length - 1) value) (by intros; simp_all))
+    intro copies hc
+    have hcount : new_len.val - v.val.length = new_len.val - v.length - 1 + 1 := by scalar_tac
+    expose_names
+    simp only [List.resize, Nat.zero_le, ite_true, List.take_of_length_le (Nat.le_of_not_le h),
+      length, List.append_assoc, spec_ok, from_val, List.append_cancel_left_eq]
+    rw [hc.1, hcount, List.replicate_succ']
+    simp only [length, add_tsub_cancel_right]
 
 @[simp↓, scalar_tac_simps↓, grind =, agrind =]
 theorem alloc.vec.Vec.set_getElem!_eq α [Inhabited α] (x : alloc.vec.Vec α) (i : Usize) :
@@ -618,11 +634,24 @@ def alloc.vec.CloneVec.clone {T : Type _} (cloneInst : core.clone.Clone T)
   let s ← Slice.clone cloneInst.clone v.slice
   ok {slice := s}
 
+/-- Model for `Vec::clone_from`: reuse existing elements and clone the remaining source suffix. -/
+@[expose, rust_fun "alloc::vec::{core::clone::Clone<alloc::vec::Vec<@T>>}::clone_from"
+    (keepParams := [true, false]) (keepTraitClauses := [true, false])]
+def alloc.vec.CloneVec.clone_from {T : Type _} (cloneInst : core.clone.Clone T)
+    (self source : alloc.vec.Vec T) : Result (alloc.vec.Vec T) := do
+  let reused ← List.mapM_with_length (fun (old, src) => cloneInst.clone_from old src)
+    (self.val.zip source.val)
+  let added ← List.clone cloneInst.clone (source.val.drop self.length)
+  ok (.from (reused.val ++ added.val) (by
+      simp only [Vec.length, List.length_append, reused.property,
+      List.length_zip, added.property, List.length_drop]; scalar_tac))
+
 @[expose, reducible, rust_trait_impl "core::clone::Clone<alloc::vec::Vec<@T>>"
     (keepParams := [true, false]) (keepTraitClauses := [true, false])]
 def core.clone.CloneallocvecVec {T : Type _} (cloneInst : core.clone.Clone T) :
   core.clone.Clone (alloc.vec.Vec T) := {
   clone := alloc.vec.CloneVec.clone cloneInst
+  clone_from := alloc.vec.CloneVec.clone_from cloneInst
 }
 
 @[expose, rust_fun
@@ -632,7 +661,7 @@ def alloc.vec.partial_eq.PartialEqVec.eq
   {T : Type _} {U : Type _} (PartialEqInst : core.cmp.PartialEq T U)
   (v0 : alloc.vec.Vec T) (v1 : alloc.vec.Vec U) : Result Bool :=
   if v0.length = v1.length then
-    List.allM (fun (x0, x1) => PartialEqInst.eq x0 x1) (List.zip v0.val v1.val)
+    List.allM (fun (x0, x1) => do let b ← PartialEqInst.ne x0 x1; ok (¬ b)) (List.zip v0.val v1.val)
   else .ok false
 
 @[expose, rust_fun

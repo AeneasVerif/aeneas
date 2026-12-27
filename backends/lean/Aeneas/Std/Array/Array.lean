@@ -364,17 +364,29 @@ theorem core.array.CloneArray.clone_spec {T : Type _} {N : Usize} (cloneInst : c
 
 @[expose, rust_fun "core::array::{core::clone::Clone<[@T; @N]>}::clone_from"]
 def core.array.CloneArray.clone_from {T : Type _} {N : Usize} (cloneInst : core.clone.Clone T)
-  (_self source : Array T N) : Result (Array T N) :=
-  Array.clone cloneInst.clone source
+  (self source : Array T N) : Result (Array T N) := do
+  let updated ← List.mapM_with_length (fun p => cloneInst.clone_from p.1 p.2)
+    (self.val.zip source.val)
+  ok (.from updated.val (by simp [updated.property]))
 
 @[step]
 theorem core.array.CloneArray.clone_from_spec {T : Type _} {N : Usize} (cloneInst : core.clone.Clone T)
-  (self source : Array T N) (h : ∀ x ∈ source.val, cloneInst.clone x = ok x) :
+  (self source : Array T N)
+  (h : ∀ p ∈ self.val.zip source.val, cloneInst.clone_from p.1 p.2 = ok p.2) :
   core.array.CloneArray.clone_from cloneInst self source ⦃ source' => source = source' ⦄ := by
   unfold clone_from
-  apply spec_mono (Array.clone_spec h)
-  intro source' hsource'
-  exact hsource'.symm
+  apply spec_bind (List.mapM_with_length_spec
+    (l := self.val.zip source.val)
+    (post := fun i x => source.val[i]? = some x) (by
+      intro i hi
+      rw [h _ (List.getElem_mem hi)]
+      simp [show i < N.val by simpa using hi]))
+  intro updated hu
+  simp only [spec_ok, Array.eq_iff, Array.from_val]
+  apply List.ext_getElem
+  · simp [updated.property]
+  · intro i hi hj
+    exact Option.some.inj ((List.getElem?_eq_getElem hi).symm.trans (hu i hj))
 
 @[expose, reducible, rust_trait_impl "core::clone::Clone<[@T; @N]>"]
 def core.clone.CloneArray {T : Type _} (N : Usize)

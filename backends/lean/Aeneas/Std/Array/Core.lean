@@ -25,8 +25,8 @@ def List.mapM_with_length {m : Type u → Type v} [Monad m] {α : Type w} {β : 
   match as with
   | [] => pure ⟨[], by trivial⟩
   | a :: as => do
-    let ⟨l, len⟩ ← List.mapM_with_length f as
     let a' ← f a
+    let ⟨l, len⟩ ← List.mapM_with_length f as
     pure ⟨a' :: l, by grind⟩
 
 /- Stated as a `spec`, not as "it returns an `ok`": the recursion then composes
@@ -38,10 +38,10 @@ theorem List.mapM_with_length_spec {post : Nat → β → Prop} {f : α → Resu
   | nil => simp [mapM_with_length, pure]
   | cons a as ih =>
     simp only [mapM_with_length]
-    apply spec_bind (ih (post := fun n => post n.succ) (by intro i hi; exact h i.succ (by grind)))
-    intro l hl
     apply spec_bind (h 0 (by grind))
     intro a' ha'
+    apply spec_bind (ih (post := fun n => post n.succ) (by intro i hi; exact h i.succ (by grind)))
+    intro l hl
     simp only [pure, spec_ok]
     intro i hi
     cases i with
@@ -59,7 +59,7 @@ theorem List.clone_spec {clone : α → Result α} {l : List α} (h : ∀ x ∈ 
   induction l with
   | nil => simp [mapM_with_length, pure]
   | cons a as ih =>
-    simp [mapM_with_length, pure]
+    simp [mapM_with_length, pure, h a (by simp)]
     have : ∀ x ∈ as, clone x = ok x := by grind
     have ih := ih this
     apply spec_bind ih; intros h2 h3

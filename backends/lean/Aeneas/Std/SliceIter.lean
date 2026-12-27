@@ -41,7 +41,7 @@ def core.slice.Slice.iter {T : Type _} (s : Slice T) : Result (core.slice.iter.I
 @[rust_fun "core::slice::{[@T]}::contains"]
 def core.slice.Slice.contains {T : Type _} (partialEqInst : core.cmp.PartialEq T T)
   (s : Slice T) (x : T) : Result Bool :=
-  List.anyM (partialEqInst.eq x) s.val
+  List.anyM (fun y => partialEqInst.eq y x) s.val
 
 @[rust_fun
   "core::slice::iter::{core::iter::traits::iterator::Iterator<core::slice::iter::IterMut<'a, @T>, &'a mut @T>}::next"]

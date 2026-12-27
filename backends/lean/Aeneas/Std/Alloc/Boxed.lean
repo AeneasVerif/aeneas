@@ -45,10 +45,16 @@ def core.convert.AsMutBox (T : Type _) : core.convert.AsMut T T := {
 def alloc.boxed.CloneBox.clone {T : Type _} (cloneInst : core.clone.Clone T) : T → Result T :=
   cloneInst.clone
 
+@[expose, rust_fun "alloc::boxed::{core::clone::Clone<Box<@T>>}::clone_from"
+    (keepParams := [true, false]) (keepTraitClauses := [true, false])]
+def alloc.boxed.CloneBox.clone_from {T : Type _} (cloneInst : core.clone.Clone T) : T → T → Result T :=
+  cloneInst.clone_from
+
 @[expose, reducible, rust_trait_impl "core::clone::Clone<Box<@T>>"
     (keepParams := [true, false]) (keepTraitClauses := [true, false])]
 def core.clone.CloneBox {T : Type _} (cloneInst : core.clone.Clone T) : core.clone.Clone T := {
   clone := alloc.boxed.CloneBox.clone cloneInst
+  clone_from := alloc.boxed.CloneBox.clone_from cloneInst
 }
 
 @[expose, rust_fun "alloc::boxed::{core::cmp::PartialEq<Box<@T>, Box<@T>>}::eq" (keepParams := [true, false])]
@@ -56,10 +62,16 @@ def alloc.boxed.PartialEqBox.eq
   {T : Type _} (PartialEqInst : core.cmp.PartialEq T T) (x y : T) : Result Bool :=
   PartialEqInst.eq x y
 
+@[expose, rust_fun "alloc::boxed::{core::cmp::PartialEq<Box<@T>, Box<@T>>}::ne" (keepParams := [true, false])]
+def alloc.boxed.PartialEqBox.ne
+  {T : Type _} (PartialEqInst : core.cmp.PartialEq T T) (x y : T) : Result Bool :=
+  PartialEqInst.ne x y
+
 @[expose, reducible, rust_trait_impl "core::cmp::PartialEq<Box<@T>, Box<@T>>" (keepParams := [true, false])]
 def core.cmp.PartialEqBox {T : Type _} (PartialEqInst : core.cmp.PartialEq T T) :
   core.cmp.PartialEq T T := {
   eq := alloc.boxed.PartialEqBox.eq PartialEqInst
+  ne := alloc.boxed.PartialEqBox.ne PartialEqInst
 }
 
 end Aeneas.Std
