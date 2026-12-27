@@ -709,6 +709,104 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
     ^ Print.fun_decl_to_string env "" " " f];
   f
 
+(** Copy the [StorageDead]s which directly follow a loop, of the locals whose
+    storage starts inside the loop, before every [break] of that loop.
+
+    Charon puts the [StorageDead]s shared by the exits of a loop after the loop.
+    For instance, for a [for] loop over a slice with a [break]:
+    {[
+      loop {
+        storage_live(_8);
+        _8 = &mut iter;
+        _6 = next(move _8);
+        match _6 { None => break 0, Some => {} }
+        ...
+        if ... { break 0 }
+        ...
+        storage_dead(_8);
+        continue 0
+      }
+      storage_dead(_8);
+    ]}
+    At each [break], the temporary [_8 : &mut Iter<'a, T>] is still live, and
+    joining the contexts of the [break]s fails because they hold different
+    borrows of different iterator values. A [break] jumps to the statements
+    after the loop, so killing these locals just before the [break] doesn't
+    change the semantics. *)
+let sink_storage_dead_into_breaks (crate : crate) (f : fun_decl) : fun_decl =
+  let f0 = f in
+  (* Insert [sts] before the [break]s of the loop whose body is [body] *)
+  let insert_before_breaks (sts : statement list) (body : block) : block =
+    let visitor =
+      object (self)
+        inherit [_] map_statement as super
+
+        method! visit_block depth b =
+          let b = super#visit_block depth b in
+          match List.rev b.statements with
+          | ({ kind = Break i; _ } as st) :: rev_stl when i = depth ->
+              { b with statements = List.rev_append rev_stl (sts @ [ st ]) }
+          | _ -> b
+
+        method! visit_Loop depth body = Loop (self#visit_block (depth + 1) body)
+      end
+    in
+    visitor#visit_block 0 body
+  in
+  let visitor =
+    object
+      inherit [_] map_statement as super
+
+      method! visit_block env b =
+        let b = super#visit_block env b in
+        let rec update (stl : statement list) : statement list =
+          match stl with
+          | [] -> []
+          | ({ kind = Loop body; _ } as st) :: after ->
+              let live = ref LocalId.Set.empty in
+              let live_visitor =
+                object
+                  inherit [_] iter_statement
+
+                  method! visit_StorageLive _ id =
+                    live := LocalId.Set.add id !live
+                end
+              in
+              live_visitor#visit_block () body;
+              let rec storage_deads (stl : statement list) =
+                match stl with
+                | ({ kind = StorageDead id; _ } as st) :: stl ->
+                    if LocalId.Set.mem id !live then
+                      { st with comments_before = [] } :: storage_deads stl
+                    else storage_deads stl
+                | _ -> []
+              in
+              let body =
+                match storage_deads after with
+                | [] -> body
+                | sts -> insert_before_breaks sts body
+              in
+              { st with kind = Loop body } :: update after
+          | st :: stl -> st :: update stl
+        in
+        { b with statements = update b.statements }
+    end
+  in
+  let body =
+    match f.body with
+    | StructuredBody body ->
+        StructuredBody { body with body = visitor#visit_block () body.body }
+    | other -> other
+  in
+  let f : fun_decl = { f with body } in
+  [%ldebug
+    let env = Print.crate_to_fmt_env crate in
+    "Before/after [sink_storage_dead_into_breaks]:\n"
+    ^ Print.fun_decl_to_string env "" " " f0
+    ^ "\n\n"
+    ^ Print.fun_decl_to_string env "" " " f];
+  f
+
 (** Inline what comes after an [if then else], a [switch] or a [match], etc.
     under certain conditions, to prevent useless joins from being performed by
     the symbolic execution.
@@ -2415,6 +2513,7 @@ let apply_passes (crate : crate) : crate =
       ("erase_body_regions", erase_body_regions);
       ("remove_unreachable", remove_unreachable);
       ("update_loop", update_loops);
+      ("sink_storage_dead_into_breaks", sink_storage_dead_into_breaks);
       ("remove_useless_joins", remove_useless_joins);
       ( "remove_shallow_borrows_storage_live_dead",
         remove_shallow_borrows_storage_live_dead );
