@@ -440,6 +440,72 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
               (List.map (fun _ -> None) sg.inputs)
           in
           let back_tys = compute_back_tys_with_info dsg in
+          (* Check that the backward functions we get from the instantiated
+             signature are the ones of the callee.
+
+             The callee was translated from its *uninstantiated* signature:
+             if we instantiate one of its type parameters with a type which
+             contains mutable borrows (e.g., [T := &'a mut u32], or [I :=
+             IterMut<'a, T>] together with [I : Iterator<Item = &'a mut T>]),
+             the instantiated signature may have additional backward functions
+             (for ['a]), which the callee doesn't return. Worse, if the callee
+             is not builtin, the updates of the corresponding borrows were
+             dropped when translating its body. We can not translate such
+             calls (this requires monomorphizing the callee): we report an
+             error rather than generate an ill-typed call. *)
+          (let is_special_cased () =
+             (* Some builtin functions are special-cased below *)
+             match fid with
+             | Fun fid -> (
+                 match
+                   Charon.GAstUtils.FunDecls.find_opt fid
+                     ctx.fun_ctx.llbc_fun_decls
+                 with
+                 | None -> false
+                 | Some d ->
+                     d.item_meta.diagnostic_item = Some "box_new"
+                     || ExtractName.match_name ctx.decls_ctx.crate
+                          (NameMatcher.parse_pattern
+                             "core::result::{core::result::Result<@T, \
+                              @E>}::unwrap")
+                          d.item_meta.name)
+             | TraitMethod _ -> false
+           in
+           match lookup_pure_fn_ptr_sig ctx fid_t with
+           | Some decl_sg ->
+               (* The number of arguments of the non-filtered backward
+                  functions *)
+               let shape (ft : decomposed_fun_type) : int list =
+                 List.filter_map
+                   (fun (info : back_sg_info) ->
+                     if info.filter then None
+                     else Some (List.length info.inputs))
+                   (RegionGroupId.Map.values ft.back_sg)
+               in
+               let shape_to_string (shape : int list) : string =
+                 string_of_int (List.length shape)
+                 ^ " backward function(s)"
+                 ^
+                 if shape = [] then ""
+                 else
+                   " (number of arguments: "
+                   ^ String.concat ", " (List.map string_of_int shape)
+                   ^ ")"
+               in
+               let decl_shape = shape decl_sg.dsg.fun_ty in
+               let inst_shape = shape dsg in
+               [%cassert] ctx.span
+                 (decl_shape = inst_shape || is_special_cased ())
+                 ("Unsupported: call to '"
+                 ^ Print.fn_ptr_kind_to_string (bs_ctx_to_fmt_env ctx) fid
+                 ^ "' with type arguments containing mutable borrows: the \
+                    instantiated signature has " ^ shape_to_string inst_shape
+                 ^ " while the function was translated with "
+                 ^ shape_to_string decl_shape
+                 ^ ". The updates of the borrows hidden in the type arguments \
+                    would be lost. This requires monomorphizing the callee, \
+                    which is not supported yet.")
+           | None -> ());
           [%ltrace
             "back_tys:\n "
             ^ String.concat "\n"
