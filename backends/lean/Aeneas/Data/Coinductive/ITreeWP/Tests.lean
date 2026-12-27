@@ -1,5 +1,7 @@
 module
 import Aeneas.Data.Coinductive.ITreeWP.Taxonomy
+import Aeneas.Data.Coinductive.ITreeWP.MVCGen
+import Aeneas.Data.Coinductive.ITreeWP.VCGen
 import all Init.Internal.Order.Basic
 
 
@@ -236,4 +238,120 @@ example (state : Nat) (Q : effectWP.Post Unit) :
   simp [dspec, failure, fail, Bind.bind] at hSpec
   exact hSpec.vis_view
 
+open Std.WP
+set_option experimental.vcgen true
+
+section Total
+
+local instance : WPMonad (ITree.{u} StateEffect) effectWP.Pre EStack⟨⟩ := DWP.wpMonad effectWP
+
+@[local spec] theorem get_spec (Q : effectWP.Post Nat) :
+    ⦃ fun s => Q s s ⦄ get ⦃ Q ⦄ :=
+  ⟨fun _ h => DWP.vis (θ := effectWP) ((DWP.ret_iff (θ := effectWP) (Q := Q)).mpr h)⟩
+
+@[local spec] theorem put_spec (n : Nat) (Q : effectWP.Post Unit) :
+    ⦃ fun _ => Q () n ⦄ put n ⦃ Q ⦄ :=
+  ⟨fun _ h => DWP.vis (θ := effectWP) ((DWP.ret_iff (θ := effectWP) (Q := Q)).mpr h)⟩
+
+@[local spec] theorem choose_spec (α : Type) [Nonempty α] (Q : effectWP.Post α) :
+    ⦃ fun s => ∀ a, Q a s ⦄ choose α ⦃ Q ⦄ := by
+  refine ⟨fun s h => DWP.vis (θ := effectWP) ?_⟩
+  exact ⟨inferInstance, fun a => (DWP.ret_iff (θ := effectWP) (Q := Q)).mpr (h a)⟩
+
+example (s : Nat) : ⦃ fun start => start = s ⦄ flip
+    ⦃ fun n stop => (n = 0 ∨ n = 1) ∧ stop = s ⦄ := by
+  vcgen [flip] with finish
+
+theorem increment_total (s : Nat) : ⦃ fun start => start = s ⦄ increment
+    ⦃ fun n stop => n = s ∧ stop = s + 1 ⦄ := by
+  vcgen [increment] with finish
+
+example (s : Nat) : ⦃ fun start => start = s ⦄
+    (do
+      let n ← increment
+      let bit ← flip
+      return n + bit)
+    ⦃ fun sum stop => (sum = s ∨ sum = s + 1) ∧ stop = s + 1 ⦄ := by
+  vcgen [increment, flip] with finish
+
+example : ¬ (⦃ fun _ : Nat => True ⦄ (ITree.div : ITree StateEffect Nat) ⦃ fun _ _ => True ⦄) :=
+  fun h => DWP.div_false (h.le_wp 0 trivial)
+
+end Total
+
+section Partial
+
+local instance : WPMonad (ITree.{u} StateEffect) effectWP.Pre EStack⟨⟩ := DWLP.wpMonad effectWP
+
+example (s : Nat) : ⦃ fun start => start = s ⦄ increment
+    ⦃ fun n stop => n = s ∧ stop = s + 1 ⦄ := by
+  obtain ⟨ht⟩ := increment_total s
+  exact ⟨fun start h => DWP.toPartial (ht start h)⟩
+
+@[local spec] theorem div_partial (Q : effectWP.Post α) :
+    ⦃ fun _ => True ⦄ (ITree.div : ITree StateEffect α) ⦃ Q ⦄ :=
+  ⟨fun _ _ => DWLP.div⟩
+
+example (b : Bool) : ⦃ fun _ : Nat => True ⦄
+    (if b then ITree.div else pure 7 : ITree StateEffect Nat)
+    ⦃ fun n _ => n = 7 ⦄ := by
+  vcgen with finish
+
+end Partial
 end Aeneas.Data.Coinductive.StateTest
+
+namespace Aeneas.Data.Coinductive.StateTest.MVCGen
+
+open Std.Do
+set_option linter.deprecated.syntax false
+
+section Total
+
+local instance : WPMonad (ITree StateEffect) (.arg Nat .pure) := DWP.mvcgenWPMonad effectWP
+
+@[local spec] theorem get_spec (Q : PostCond Nat (.arg Nat .pure)) :
+    ⦃ fun s => Q.1 s s ⦄ get ⦃ Q ⦄ :=
+  fun _ h => DWP.vis (θ := effectWP) (DWP.ret_iff.mpr h)
+
+@[local spec] theorem put_spec (n : Nat) (Q : PostCond Unit (.arg Nat .pure)) :
+    ⦃ fun _ => Q.1 () n ⦄ put n ⦃ Q ⦄ :=
+  fun _ h => DWP.vis (θ := effectWP) (DWP.ret_iff.mpr h)
+
+@[local spec] theorem choose_spec (α : Type) [Nonempty α] (Q : PostCond α (.arg Nat .pure)) :
+    ⦃ fun s => ∀ a, Q.1 a s ⦄ choose α ⦃ Q ⦄ :=
+  fun _ h => DWP.vis (θ := effectWP) ⟨inferInstance, fun a => DWP.ret_iff.mpr (h a)⟩
+
+example (s : Nat) : ⦃ fun start => ⌜start = s⌝ ⦄ increment
+    ⦃ ⇓ n stop => ⌜n = s ∧ stop = s + 1⌝ ⦄ := by
+  mvcgen [increment]
+  grind
+
+example (s : Nat) : ⦃ fun start => ⌜start = s⌝ ⦄
+    (do
+      let n ← increment
+      let bit ← flip
+      return n + bit)
+    ⦃ ⇓ sum stop => ⌜(sum = s ∨ sum = s + 1) ∧ stop = s + 1⌝ ⦄ := by
+  mvcgen [increment, flip]
+  simp only [WPMonad.wp_pure, PredTrans.apply_Pure_pure]
+  grind
+
+end Total
+
+section Partial
+
+local instance : WPMonad (ITree StateEffect) (.arg Nat .pure) := DWLP.mvcgenWPMonad effectWP
+
+@[local spec] theorem div_spec (Q : PostCond α (.arg Nat .pure)) :
+    ⦃ ⌜True⌝ ⦄ (ITree.div : ITree StateEffect α) ⦃ Q ⦄ :=
+  fun _ _ => DWLP.div
+
+example (b : Bool) : ⦃ ⌜True⌝ ⦄
+    (do
+      let n ← if b then ITree.div else pure 7
+      return n + 1 : ITree StateEffect Nat)
+    ⦃ ⇓ n => ⌜n = 8⌝ ⦄ := by
+  mvcgen
+
+end Partial
+end Aeneas.Data.Coinductive.StateTest.MVCGen
