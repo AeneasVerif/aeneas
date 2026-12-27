@@ -58,6 +58,7 @@ package «tests» {}
 @[default_target] lean_lib Issue1207ClosureSignatureRegions
 @[default_target] lean_lib Issue1250AnonymousConst
 @[default_target] lean_lib Issue1260EliminateSharedLoans
+@[default_target] lean_lib Issue1349SharedBorrowExits
 @[default_target] lean_lib Issue134LoopSharedBorrows
 @[default_target] lean_lib Issue1436LoopGenerics
 @[default_target] lean_lib Issue1436LoopGenericsRec
@@ -91,6 +92,7 @@ package «tests» {}
 @[default_target] lean_lib LoopsNestedRec
 @[default_target] lean_lib LoopsRec
 @[default_target] lean_lib LoopsSequences
+@[default_target] lean_lib LoopUserIteratorLifetime
 @[default_target] lean_lib MiniTree
 @[default_target] lean_lib MultiTarget
 @[default_target] lean_lib MutBorrowInSharedBorrow
