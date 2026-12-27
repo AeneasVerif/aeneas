@@ -58,6 +58,7 @@ package «tests» {}
 @[default_target] lean_lib Issue1207ClosureSignatureRegions
 @[default_target] lean_lib Issue1250AnonymousConst
 @[default_target] lean_lib Issue1260EliminateSharedLoans
+@[default_target] lean_lib Issue1282LockGuardGetMutThenFor
 @[default_target] lean_lib Issue134LoopSharedBorrows
 @[default_target] lean_lib Issue1436LoopGenerics
 @[default_target] lean_lib Issue1436LoopGenericsRec
@@ -72,6 +73,7 @@ package «tests» {}
 @[default_target] lean_lib Issue804ClosureReturnRef
 @[default_target] lean_lib Issue807MissingSymbolicValue
 @[default_target] lean_lib Issue815GlobalReferencingFallibleGlobal
+@[default_target] lean_lib Issue930ForReturnThenMatch
 @[default_target] lean_lib IssueCharon1172
 @[default_target] lean_lib IterAdapters
 @[default_target] lean_lib Iterators
