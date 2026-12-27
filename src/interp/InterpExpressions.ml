@@ -1298,11 +1298,23 @@ let eval_rvalue_aggregate (config : config) (span : Meta.span)
     tvalue * eval_ctx * (SymbolicAst.expr -> SymbolicAst.expr) =
   (* Evaluate the operands *)
   let values, ctx, cc = eval_operands config span ops ctx in
-  (* Compute the value *)
+  (* Compute the value.
+
+     Note that we have to erase the regions in the type of the aggregate: in the
+     function bodies all the regions are erased but the static region, while the
+     types of the values in the environment should have all their regions erased
+     (for instance, the value [Gen::<&'static u32>(x)] has type
+     [Gen<&'_ u32>]). *)
   let v, cf_compute =
     (* Match on the aggregate kind *)
     match aggregate_kind with
     | AggregatedAdt (tref, opt_variant_id, opt_field_id) -> (
+        let tref =
+          {
+            tref with
+            generics = Substitute.generic_args_erase_regions tref.generics;
+          }
+        in
         let generics = tref.generics in
         (* The opt_field_id is Some only for unions, that we don't support *)
         [%sanity_check] span (opt_field_id = None);
@@ -1335,6 +1347,7 @@ let eval_rvalue_aggregate (config : config) (span : Meta.span)
             (aggregated, fun e -> e)
         | Some _ -> [%craise] span "Unreachable")
     | AggregatedArray (ety, cg, _) ->
+        let ety = Substitute.erase_regions ety in
         (* Sanity check: all the values have the proper type *)
         [%classert] span
           (List.for_all (fun (v : tvalue) -> v.ty = ety) values)
