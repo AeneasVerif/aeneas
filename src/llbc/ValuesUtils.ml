@@ -562,8 +562,8 @@ let close_tepat (span : Meta.span) (pat : tepat) :
 
     Return the opened binder (where the bound variables have been replaced with
     fresh free variables). *)
-let open_binder (span : Meta.span) (pat : tepat) (e : tevalue) : tepat * tevalue
-    =
+let open_binder (span : Meta.span) (fresh_abs_fvar_id : unit -> abs_fvar_id)
+    (pat : tepat) (e : tevalue) : tepat * tevalue =
   (* We start by introducing the free variables in the pattern *)
   (* The map from bound var ids to freshly introduced fvar ids *)
   let m = ref AbsBVarId.Map.empty in
@@ -627,7 +627,8 @@ let close_binder (span : Meta.span) (pat : tepat) (e : tevalue) :
   let e = visitor#visit_tevalue 0 e in
   (pat, e)
 
-let mk_fresh_abs_fvar (ty : ty) : tevalue =
+let mk_fresh_abs_fvar (fresh_abs_fvar_id : unit -> abs_fvar_id) (ty : ty) :
+    tevalue =
   let id = fresh_abs_fvar_id () in
   { value = EFVar id; ty }
 
