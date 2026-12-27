@@ -21,7 +21,7 @@ def mul2_add1 (x : U32) : Result U32 :=
 /-- Theorem about `mul2_add1`: with the `step` tactic -/
 -- @[step]
 theorem mul2_add1_spec (x : U32) (h : 2 * x.val + 1 ≤ U32.max)
-  : mul2_add1 x ⦃ y => ↑y = 2 * ↑x + (1 : Int) ∧ ↑y = 2 * ↑x + (1 : Int) ⦄
+  : mul2_add1 x ⦃ y => ↑y = 2 * ↑x + (1 : Int) ⦄
   := by
   unfold mul2_add1
   step with U32.add_spec as ⟨ x1 ⟩
