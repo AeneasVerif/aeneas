@@ -936,6 +936,23 @@ let mk_builtin_funs_map () =
 
 let builtin_funs_map = mk_memoized mk_builtin_funs_map
 
+(** Pair every value with the pattern which registers it, so that a lookup also
+    tells which pattern matched. *)
+let with_patterns (ls : (pattern * 'a) list) : (pattern * (pattern * 'a)) list =
+  List.map (fun (pat, info) -> (pat, (pat, info))) ls
+
+(** Same as {!builtin_funs_map}, but a lookup also returns the matched pattern.
+    Only used by {!EmitJson}, so we don't precompute it in [Main]. *)
+let builtin_funs_with_patterns_map =
+  mk_memoized (fun () ->
+      name_matcher_map_of_list (with_patterns (builtin_funs ())))
+
+(** Same as {!builtin_trait_impls_map}, but a lookup also returns the matched
+    pattern. *)
+let builtin_trait_impls_with_patterns_map =
+  mk_memoized (fun () ->
+      NameMatcherMap.of_list (with_patterns (builtin_trait_impls_info ())))
+
 type effect_info = { can_fail : bool }
 
 let mk_builtin_fun_effects () : (pattern * effect_info) list =

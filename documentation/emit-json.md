@@ -21,7 +21,9 @@ The manifest describes **what Aeneas did**: the Lean declarations it produced an
   "types": [...],
   "globals": [...],
   "trait_decls": [...],
-  "trait_impls": [...]
+  "trait_impls": [...],
+  "builtin_functions": [...],
+  "builtin_trait_impls": [...]
 }
 ```
 
@@ -66,3 +68,66 @@ Type and global entries carry `def_id`, `lean_name`, `lean_file`, `rust_name`, `
 | `impl_trait_is_builtin` | `true` when the implemented trait is builtin. |
 
 **Note:** `impl_trait_def_id` is always a valid LLBC trait decl. However it has a matching entry in this manifest's `trait_decls` for local traits but not for builtin traits. Equivalently, `impl_trait_is_builtin` iff there is no entry for `impl_trait_def_id` in this manifest's `trait_decls`.
+
+### Builtin entries
+
+Aeneas does not translate a *builtin* definition: it maps it to a definition of its Lean library.
+The entries above do not include builtins. The arrays `builtin_functions` and `builtin_trait_impls`
+list the builtins which the crate refers to, sorted by `def_id`. Each builtin appears once.
+
+`builtin_functions` entries:
+
+| Field | Meaning |
+|---|---|
+| `def_id` | `FunDeclId` (join key into `.llbc`) |
+| `rust_name` | Full Rust name |
+| `pattern` | The name pattern of the builtin which matched (`NameMatcher` syntax) |
+| `lean_name` | The Lean name used at call sites. It resolves under `open Aeneas Aeneas.Std` |
+| `can_fail` | The Lean definition returns a `Result` |
+| `lift` | If `can_fail` is `false`: call sites still lift the result to `Result` |
+| `keep_params` | Which type parameters the Lean definition keeps; `null` if it keeps all of them |
+| `keep_trait_clauses` | Which trait clauses the Lean definition keeps; `null` if it keeps all of them |
+
+`builtin_trait_impls` entries carry `def_id` (a `TraitImplId`), `rust_name`, `pattern`, `lean_name`,
+`keep_params` and `keep_trait_clauses`, with the same meanings.
+
+Example:
+
+```json
+{
+  "def_id": 5,
+  "rust_name": "alloc::vec::{alloc::vec::Vec<T>}::push",
+  "pattern": "alloc::vec::{alloc::vec::Vec<@T>}::push",
+  "lean_name": "alloc.vec.Vec.push",
+  "can_fail": true,
+  "lift": true,
+  "keep_params": [true, false],
+  "keep_trait_clauses": null
+}
+```
+
+Here `keep_params` shows that the Lean model of `Vec` drops the allocator parameter.
+
+## Dumping the full builtin table (`-dump-builtins`)
+
+When invoked with `-backend lean -dump-builtins <path>`, Aeneas writes the full table of registered Lean builtins to `<path>` and exits without requiring an `.llbc` input file.
+
+```json
+{
+  "aeneas_version": "abc1234",
+  "backend": "Lean",
+  "functions": [...],
+  "types": [...],
+  "trait_decls": [...],
+  "trait_impls": [...],
+  "globals": [...]
+}
+```
+
+Every entry carries `pattern` (`NameMatcher` syntax) and `lean_name` (resolving under `open Aeneas Aeneas.Std`), plus section-specific fields:
+
+- `functions` (including default trait methods): `can_fail`, `lift`, `keep_params`, `keep_trait_clauses`, `has_default`
+- `types`: `keep_params`
+- `trait_decls`: *(no extra fields)*
+- `trait_impls`: `keep_params`, `keep_trait_clauses`
+- `globals`: `can_fail`
