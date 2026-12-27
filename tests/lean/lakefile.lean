@@ -21,6 +21,7 @@ package «tests» {}
 @[default_target] lean_lib Bitwise
 @[default_target] lean_lib BlanketImpl
 @[default_target] lean_lib BoolCmp
+@[default_target] lean_lib BoolLetBinding
 @[default_target] lean_lib Borrow
 @[default_target] lean_lib Bst
 @[default_target] lean_lib Builtin
@@ -44,6 +45,7 @@ package «tests» {}
 @[default_target] lean_lib Dyn
 @[default_target] lean_lib DynamicSize
 @[default_target] lean_lib FnPtrGeneric
+@[default_target] lean_lib FnTypedParams
 @[default_target] lean_lib FromTo
 @[default_target] lean_lib GenericUnitOutput
 @[default_target] lean_lib Hashmap

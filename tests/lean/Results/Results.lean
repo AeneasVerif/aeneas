@@ -56,7 +56,7 @@ def doubled
     Visibility: public -/
 def test_doubled : Result Unit := do
   let o ← doubled (core.result.Result.Ok 1#i32)
-  let b ←
+  let b : Bool ←
     match o with
     | none => ok false
     | some i => match i with
@@ -64,7 +64,7 @@ def test_doubled : Result Unit := do
                 | _ => ok false
   massert b
   let o1 ← doubled (core.result.Result.Ok 2#i32)
-  let b1 ←
+  let b1 : Bool ←
     match o1 with
     | none => ok false
     | some i => match i with
@@ -72,7 +72,7 @@ def test_doubled : Result Unit := do
                 | _ => ok false
   massert b1
   let o2 ← doubled (core.result.Result.Ok 3#i32)
-  let b2 ←
+  let b2 : Bool ←
     match o2 with
     | none => ok false
     | some i => match i with
@@ -80,7 +80,7 @@ def test_doubled : Result Unit := do
                 | _ => ok false
   massert b2
   let o3 ← doubled (core.result.Result.Ok 4#i32)
-  let b3 ←
+  let b3 : Bool ←
     match o3 with
     | none => ok false
     | some i => match i with
@@ -88,9 +88,9 @@ def test_doubled : Result Unit := do
                 | _ => ok false
   massert b3
   let o4 ← doubled (core.result.Result.Err ())
-  let b4 ← match o4 with
-             | none => ok true
-             | some _ => ok false
+  let b4 : Bool ← match o4 with
+                    | none => ok true
+                    | some _ => ok false
   massert b4
 
 /- Unit test for [results::test_doubled] -/
@@ -130,7 +130,7 @@ def scale
     Visibility: public -/
 def test_scale : Result Unit := do
   let r ← scale (core.result.Result.Ok 3#u32) 5#u32
-  let b ←
+  let b : Bool ←
     match r with
     | core.result.Result.Ok i =>
       match i with
@@ -139,7 +139,7 @@ def test_scale : Result Unit := do
     | core.result.Result.Err _ => ok false
   massert b
   let r1 ← scale (core.result.Result.Err true) 5#u32
-  let b1 ←
+  let b1 : Bool ←
     match r1 with
     | core.result.Result.Ok _ => ok false
     | core.result.Result.Err b2 => if b2

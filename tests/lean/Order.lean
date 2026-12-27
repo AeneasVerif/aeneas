@@ -520,7 +520,7 @@ def test_wrap_ref_partial_cmp : Result Unit := do
   let o ←
     core.cmp.impls.PartialOrdShared.partial_cmp
       Wrap.Insts.CoreCmpPartialOrdWrap 1#u64 2#u64
-  let b ←
+  let b : Bool ←
     match o with
     | none => ok false
     | some o1 =>
