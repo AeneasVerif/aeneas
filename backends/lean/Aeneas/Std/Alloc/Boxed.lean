@@ -56,10 +56,17 @@ def alloc.boxed.PartialEqBox.eq
   {T : Type _} (PartialEqInst : core.cmp.PartialEq T T) (x y : T) : Result Bool :=
   PartialEqInst.eq x y
 
+/-- Rust forwards `ne` to the contents (which may override it) -/
+@[expose, rust_fun "alloc::boxed::{core::cmp::PartialEq<Box<@T>, Box<@T>>}::ne" (keepParams := [true, false])]
+def alloc.boxed.PartialEqBox.ne
+  {T : Type _} (PartialEqInst : core.cmp.PartialEq T T) (x y : T) : Result Bool :=
+  PartialEqInst.ne x y
+
 @[expose, reducible, rust_trait_impl "core::cmp::PartialEq<Box<@T>, Box<@T>>" (keepParams := [true, false])]
 def core.cmp.PartialEqBox {T : Type _} (PartialEqInst : core.cmp.PartialEq T T) :
   core.cmp.PartialEq T T := {
   eq := alloc.boxed.PartialEqBox.eq PartialEqInst
+  ne := alloc.boxed.PartialEqBox.ne PartialEqInst
 }
 
 end Aeneas.Std
