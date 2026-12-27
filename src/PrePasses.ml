@@ -614,6 +614,24 @@ let update_loops (crate : crate) (f : fun_decl) : fun_decl =
                       | _ -> st :: decompose_after after)
                 in
                 let after = decompose_after after in
+                (* The statements we move into the loop may contain returns in
+                   nested blocks (e.g. in the branches of a [match]): they
+                   become breaks too (the return value is already set), except
+                   in the loops they contain *)
+                let after =
+                  let visitor =
+                    object
+                      inherit [_] map_statement as super
+                      method! visit_Loop d loop = super#visit_Loop (d + 1) loop
+
+                      method! visit_statement d st =
+                        match st.kind with
+                        | Return when d = 0 -> { st with kind = Break 0 }
+                        | _ -> super#visit_statement d st
+                    end
+                  in
+                  List.map (visitor#visit_statement 0) after
+                in
                 let replace (st : statement) : statement list =
                   match st.kind with
                   | Return ->
