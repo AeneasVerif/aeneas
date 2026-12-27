@@ -436,7 +436,7 @@ and translate_function_call_aux (call : S.call) (e : S.expr) (ctx : bs_ctx) :
           let decls_ctx = ctx.decls_ctx in
           let dsg =
             translate_inst_fun_sig_to_decomposed_fun_type (Some ctx.span)
-              decls_ctx fid_t inst_sg sg.output
+              decls_ctx fid_t inst_sg sg.inputs sg.output
               (List.map (fun _ -> None) sg.inputs)
           in
           let back_tys = compute_back_tys_with_info dsg in
@@ -1158,7 +1158,18 @@ and translate_end_abstraction_fun_call (ectx : C.eval_ctx) (abs : V.abs)
     (* The backward function might have been filtered if it does nothing
      (consumes unit and returns unit). *)
     match info with
-    | None -> next_e ctx
+    | None ->
+        if outputs = [] then next_e ctx
+        else
+          let unit_vals =
+            List.map
+              (fun (pat : tpat) ->
+                [%sanity_check] ctx.span (pat.ty = mk_unit_ty);
+                mk_unit_texpr)
+              outputs
+          in
+          let unit_val = mk_simpl_tuple_texpr ctx.span unit_vals in
+          mk_closed_let ctx.span false output unit_val (next_e ctx)
     | Some info ->
         [%ltrace
           let args = List.map (texpr_to_string ctx) args in
