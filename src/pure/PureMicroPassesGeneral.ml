@@ -2296,22 +2296,31 @@ let simplify_trait_calls_visitor (ctx : ctx) (def : fun_decl) =
                   | Some method_name -> (
                       (* Retrieve the first clause - TODO: is it always the first clause? *)
                       let trait_ref = List.hd generics.trait_refs in
-                      match trait_ref.trait_id with
-                      | TraitImpl (impl_id, impl_generics) ->
-                          (* Lookup the impl to retrieve the method id *)
-                          let impl =
-                            [%unwrap_with_span] span
-                              (TraitImplId.Map.find_opt impl_id ctx.trait_impls)
-                              "Internal error"
-                          in
-                          let _method_id, _method_name, method_decl =
-                            [%unwrap_with_span] span
-                              (List.find_opt
-                                 (fun (_, name, _) -> name = method_name)
-                                 impl.methods)
-                              "Internal error"
-                          in
-
+                      (* Lookup the impl to retrieve the method. The impl may be
+                         missing (for instance because of a previous error) and
+                         the method may have been filtered out of the impl (see
+                         [-filter-trait-methods]): we then keep the call as it
+                         is. *)
+                      let impl_method =
+                        match trait_ref.trait_id with
+                        | TraitImpl (impl_id, impl_generics) -> (
+                            match
+                              TraitImplId.Map.find_opt impl_id ctx.trait_impls
+                            with
+                            | Some impl ->
+                                Option.map
+                                  (fun (_, _, method_decl) ->
+                                    (impl_generics, method_decl))
+                                  (List.find_opt
+                                     (fun (_, name, _) -> name = method_name)
+                                     impl.methods)
+                            | None -> None)
+                        | _ -> None
+                      in
+                      match impl_method with
+                      | Some (impl_generics, method_decl)
+                        when FunDeclId.Map.mem method_decl.binder_value.fun_id
+                               ctx.fun_decls ->
                           (* Create a call to the method *)
                           let fun_id = method_decl.binder_value.fun_id in
                           let qualif =
@@ -2331,10 +2340,7 @@ let simplify_trait_calls_visitor (ctx : ctx) (def : fun_decl) =
                           (* Should we introduce a [toResult] because the method is actually pure? *)
                           let monadic =
                             let fun_decl =
-                              [%unwrap_with_span] span
-                                (FunDeclId.Map.find_opt fun_id ctx.fun_decls)
-                                "Could not lookup a fun declaration, probably \
-                                 because of a previous error"
+                              FunDeclId.Map.find fun_id ctx.fun_decls
                             in
                             fun_decl.signature.fwd_info.effect_info.can_fail
                           in

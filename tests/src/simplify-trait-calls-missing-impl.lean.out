@@ -1,0 +1,8 @@
+[[92mInfo[39m ] Imported: tests/llbc/simplify_trait_calls_missing_impl.llbc
+[[91mError[39m] Could not find: trait_impl_id: 6
+Source: 'tests/src/simplify-trait-calls-missing-impl.rs', lines 7:9-7:14
+Compiler source: extract/ExtractBase.ml, line 479
+[[91mError[39m] Could not find: trait_impl_id: 6
+Source: 'tests/src/simplify-trait-calls-missing-impl.rs', lines 7:9-7:14
+Compiler source: extract/ExtractBase.ml, line 479
+
