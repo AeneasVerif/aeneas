@@ -82,6 +82,7 @@ section
 
 variable {α : Type u}
 
+@[expose]
 def resize (l : List α) (new_len : Nat) (x : α) : List α :=
   if new_len ≥ 0 then
     l.take new_len ++ replicate (new_len - l.length) x
