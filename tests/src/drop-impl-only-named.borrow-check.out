@@ -1,0 +1,29 @@
+[[92mInfo[39m ] Imported: tests/llbc/drop_impl_only_named.llbc
+[[91mError[39m] Can not instantiate a type parameter with `drop_impl_only_named::Bomb`: the type `drop_impl_only_named::Bomb` implements `Drop`. Aeneas translates the drops of values of generic types as no-ops, which is sound only if the type parameters are instantiated with types whose drop code has no effects. Use the option `-ignore-drop-code` to disable this check (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-only-named.rs', lines 46:8-46:18
+Compiler source: interp/InterpDrops.ml, line 62
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_only_named::start::consume_bomb because of previous error
+Name pattern: 'drop_impl_only_named::start::consume_bomb'
+Definition span: 'tests/src/drop-impl-only-named.rs', lines 45:4-47:5
+Source: 'tests/src/drop-impl-only-named.rs', lines 46:8-46:18
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not instantiate a type parameter with `drop_impl_only_named::HasBomb`: the type `drop_impl_only_named::Bomb` implements `Drop`. Aeneas translates the drops of values of generic types as no-ops, which is sound only if the type parameters are instantiated with types whose drop code has no effects. Use the option `-ignore-drop-code` to disable this check (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-only-named.rs', lines 50:8-50:18
+Compiler source: interp/InterpDrops.ml, line 62
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_only_named::start::consume_field because of previous error
+Name pattern: 'drop_impl_only_named::start::consume_field'
+Definition span: 'tests/src/drop-impl-only-named.rs', lines 49:4-51:5
+Source: 'tests/src/drop-impl-only-named.rs', lines 50:8-50:18
+Compiler source: interp/Interp.ml, line 684
+
+[[91mError[39m] Can not instantiate a type parameter with `drop_impl_only_named::Guard<'5>`: the type `drop_impl_only_named::Guard<'5>` implements `Drop`. Aeneas translates the drops of values of generic types as no-ops, which is sound only if the type parameters are instantiated with types whose drop code has no effects. Use the option `-ignore-drop-code` to disable this check (this is unsound if the drop code has effects).
+Source: 'tests/src/drop-impl-only-named.rs', lines 54:8-54:18
+Compiler source: interp/InterpDrops.ml, line 62
+[[93mWarn[39m ] Could not borrow-check the body of function 'drop_impl_only_named::start::consume_guard because of previous error
+Name pattern: 'drop_impl_only_named::start::consume_guard'
+Definition span: 'tests/src/drop-impl-only-named.rs', lines 53:4-55:5
+Source: 'tests/src/drop-impl-only-named.rs', lines 54:8-54:18
+Compiler source: interp/Interp.ml, line 684
+
+[[92mInfo[39m ] Total execution time: 0.266080 seconds

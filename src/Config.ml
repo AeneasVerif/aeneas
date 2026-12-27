@@ -625,3 +625,8 @@ let max_recdepth = ref 2048
 (** If [false], evaluate [drop(p)] as [p := bottom]. Otherwise, evaluate it as a
     no-op (which means that we do not borrow-check the drops). *)
 let drop_as_no_op = ref true
+
+(** If [true], do not check the drops. By default we raise an error when a drop
+    may run code with effects (for instance the [Drop::drop] method of a user
+    type), because we translate drops as no-ops. *)
+let ignore_drop_code = ref false

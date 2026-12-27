@@ -705,6 +705,7 @@ and eval_block (config : config) (b : block) : stl_cm_fun =
 and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
  fun ctx ->
   [%ltrace "statement:\n" ^ statement_to_string_with_tab ctx st ^ "\n"];
+  InterpDrops.check_instantiations st.span ctx st;
   match st.kind with
   | Assign (p, rvalue) ->
       if
@@ -770,7 +771,36 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       (* A place mention just needs to check the place projections are valid; for
          now we treat this as a no-op *)
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span (fun e -> e))
+  | Drop (p, _, _, code)
+    when code.statements <> [] && not !Config.ignore_drop_code -> (
+      (* The pre-passes stored in [code] the code that this drop runs (see
+         [PrePasses.expand_drops]). We evaluate it, unless the value was moved
+         out. *)
+      match InterpPaths.try_read_place_opt st.span Read p ctx with
+      | Some { value = VBottom; _ } ->
+          ([ (ctx, Unit) ], cf_singleton __FILE__ __LINE__ st.span)
+      | _ ->
+          let ctx_resl, cc = eval_block config code ctx in
+          if !Config.drop_as_no_op then (ctx_resl, cc)
+          else
+            let ctx_res_cfl =
+              List.map
+                (fun (ctx, res) ->
+                  match res with
+                  | Unit ->
+                      let ctx, cc = drop_value config st.span p ctx in
+                      ( [ (ctx, Unit) ],
+                        cc_singleton __FILE__ __LINE__ st.span cc )
+                  | Panic | Break _ | Continue _ | Return ->
+                      ([ (ctx, res) ], cf_singleton __FILE__ __LINE__ st.span))
+                ctx_resl
+            in
+            let ctx_resl, cc' =
+              comp_seqs __FILE__ __LINE__ st.span ctx_res_cfl
+            in
+            (ctx_resl, cc_comp cc cc'))
   | Drop (p, _, _, _) ->
+      InterpDrops.check_drop st.span p ctx;
       if !Config.drop_as_no_op then
         ([ (ctx, Unit) ], cf_singleton __FILE__ __LINE__ st.span)
       else

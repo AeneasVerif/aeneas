@@ -49,6 +49,7 @@
   ContextsBase
   Cps
   Deps
+  DropsAnalysis
   Errors
   Expressions
   ExpressionsUtils
@@ -67,6 +68,7 @@
   InterpAbs
   InterpBorrowsCore
   InterpBorrows
+  InterpDrops
   InterpExpansion
   InterpExpressions
   Interp

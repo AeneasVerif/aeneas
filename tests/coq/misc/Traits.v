@@ -8,11 +8,6 @@ Import ListNotations.
 Local Open Scope Primitives_scope.
 Module Traits.
 
-(** [core::panicking::panic_in_cleanup]:
-    Source: '/rustc/library/core/src/panicking.rs', lines 367:0-367:26
-    Name pattern: [core::panicking::panic_in_cleanup] *)
-Axiom core_panicking_panic_in_cleanup : result Never.
-
 (** [core::result::Result]
     Source: '/rustc/library/core/src/result.rs', lines 558:0-558:21
     Name pattern: [core::result::Result]
