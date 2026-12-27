@@ -961,8 +961,8 @@ let eval_unary_op_symbolic (config : config) (span : Meta.span) (unop : unop)
       [%ltrace
         "dyn trait upcast:" ^ "\n- ty0: " ^ ty_to_string ctx ty0 ^ "\n- ty1: "
         ^ ty_to_string ctx ty1 ^ "\n- fields: "
-        ^ Print.list_to_string FieldId.to_string fields];
-      [%cassert] span (fields = [])
+        ^ Print.option_to_string (Print.list_to_string FieldId.to_string) fields];
+      [%cassert] span (fields = Some [])
         "Unsized cast between dynamic traits: unimplemented case";
       [%cassert] span (ty1 = ty0)
         "Unsized cast between dynamic traits: unimplemented case";
