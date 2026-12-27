@@ -628,7 +628,9 @@ let einput_to_texpr (ctx : bs_ctx) (ectx : C.eval_ctx) (rids : T.region_set)
     | V.ELet (rids', pat, bound, next) ->
         [%ldebug "let"];
         (* Open the binders *)
-        let pat, next = ValuesUtils.open_binder span pat next in
+        let pat, next =
+          ValuesUtils.open_binder span ectx.fresh_abs_fvar_id pat next
+        in
         [%ldebug
           "- input after opening the binders: "
           ^ tevalue_to_string ctx
