@@ -90,6 +90,8 @@ let convert_value_to_abstractions (span : Meta.span) (abs_kind : abs_kind)
   let rec to_inputs (rid : RegionId.id) (v : tvalue) : tavalue list * tevalue =
     match v.value with
     | VLiteral _ -> ([], { value = EValue (ctx.env, v); ty = v.ty })
+    | VAdt { variant_id = _; fields = [] } ->
+        ([], { value = EValue (ctx.env, v); ty = v.ty })
     | VAdt { variant_id; fields } ->
         [%cassert] span (ty_no_regions v.ty)
           "Nested borrows are not supported yet";
