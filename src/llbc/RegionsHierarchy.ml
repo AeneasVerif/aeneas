@@ -480,11 +480,14 @@ let compute_regions_hierarchy_for_sig (span : Meta.span option) (crate : crate)
 
     This is the same as {!Charon.GAstUtils.list_ancestor_region_groups}, but for
     {!type:Types.region_groups}. *)
-let rec list_ancestor_region_groups (regions_hierarchy : region_groups)
+let list_ancestor_region_groups (regions_hierarchy : region_groups)
     (gid : RegionGroupId.id) : RegionGroupId.Set.t =
-  let rg = RegionGroupId.nth regions_hierarchy gid in
-  List.fold_left
-    (fun s gid ->
-      let parents = list_ancestor_region_groups regions_hierarchy gid in
-      RegionGroupId.Set.union s (RegionGroupId.Set.add gid parents))
-    RegionGroupId.Set.empty rg.parents
+  let rec visit ancestors gid =
+    let rg = RegionGroupId.nth regions_hierarchy gid in
+    List.fold_left
+      (fun ancestors parent ->
+        if RegionGroupId.Set.mem parent ancestors then ancestors
+        else visit (RegionGroupId.Set.add parent ancestors) parent)
+      ancestors rg.parents
+  in
+  visit RegionGroupId.Set.empty gid
