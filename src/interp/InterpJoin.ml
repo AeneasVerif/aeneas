@@ -896,7 +896,27 @@ let join_ctxs (span : Meta.span) (fresh_abs_kind : abs_kind)
     } =
       ctx1
     in
-    let ended_regions = RegionId.Set.union ended_regions0 ended_regions1 in
+    (* A region may have ended in one context while an abstraction of the other
+       context, which is kept in the joined environment, still owns it. For
+       instance, the abstraction introduced by a call returning an [Option<&'a T>]
+       is ended in the [None] branch of a match (it holds no loans there) but not
+       in the [Some] branch. Such a region is live in the joined context: if we
+       considered it as ended, the values whose type contains it (e.g., the fresh
+       symbolic value introduced by the join, whose region gets merged with this
+       one when collapsing) would be considered as containing bottoms. *)
+    let ended_regions =
+      let owned =
+        List.fold_left
+          (fun owned (ee : env_elem) ->
+            match ee with
+            | EAbs abs ->
+                RegionId.Set.union owned
+                  (region_set_get_region_ids abs.regions.owned)
+            | EBinding _ | EFrame -> owned)
+          RegionId.Set.empty env
+      in
+      RegionId.Set.diff (RegionId.Set.union ended_regions0 ended_regions1) owned
+    in
     let ctx : eval_ctx =
       {
         ctx0 with
