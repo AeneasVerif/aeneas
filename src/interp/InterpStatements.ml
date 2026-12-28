@@ -120,47 +120,35 @@ let assign_to_place (config : config) (span : Meta.span) (rv : tvalue)
   (* Return *)
   (ctx, cc)
 
-(** Evaluate an assertion, when the scrutinee is not symbolic *)
-let eval_assertion_concrete (config : config) (span : Meta.span)
-    (assertion : assertion) : st_cm_fun =
- fun ctx ->
-  (* There won't be any symbolic expansions: fully evaluate the operand *)
-  let v, ctx, eval_op = eval_operand config span assertion.cond ctx in
-  let st =
-    match v.value with
-    | VLiteral (VBool b) ->
-        (* Branch *)
-        if b = assertion.expected then Unit else Panic
-    | _ ->
-        [%craise] span
-          ("Expected a boolean, got: "
-          ^ tvalue_to_string ~span:(Some span) ctx v)
-  in
-  (* Compose and apply *)
-  ((ctx, st), eval_op)
-
 (** Evaluates an assertion.
 
     In the case the boolean under scrutinee is symbolic, we synthesize a call to
     [assert ...] then continue in the success branch (and thus expand the
-    boolean to [true]). *)
+    boolean to [true]).
+
+    If the boolean is concrete and the assertion fails, we evaluate to a panic
+    in concrete mode, and in symbolic mode we stop evaluating there and
+    synthesize a [panic] node, like for the [Panic] statement. *)
 let eval_assertion (config : config) (span : Meta.span) (assertion : assertion)
-    : st_cm_fun =
+    : stl_cm_fun =
  fun ctx ->
-  (* Evaluate the operand *)
+  (* Evaluate the operand. We must do it only once: the operand is generally
+     moved, so its place contains ⊥ afterwards. *)
   let v, ctx, cf_eval_op = eval_operand config span assertion.cond ctx in
   (* Evaluate the assertion *)
   [%sanity_check] span (v.ty = TScalar TBool);
-  let st, cf_eval_assert =
+  let ctx_resl, cf_eval_assert =
     (* We make a choice here: we could completely decouple the concrete and
      * symbolic executions here but choose not to. In the case where we
      * know the concrete value of the boolean we test, we use this value
-     * even if we are in symbolic mode. Note that this case should be
-     * extremely rare... *)
+     * even if we are in symbolic mode. *)
     match v.value with
-    | VLiteral (VBool _) ->
-        (* Delegate to the concrete evaluation function *)
-        eval_assertion_concrete config span assertion ctx
+    | VLiteral (VBool b) ->
+        if b = assertion.expected then
+          ([ (ctx, Unit) ], cf_singleton __FILE__ __LINE__ span)
+        else if config.mode = ConcreteMode then
+          ([ (ctx, Panic) ], cf_singleton __FILE__ __LINE__ span)
+        else ([], cf_empty __FILE__ __LINE__ span SA.Panic)
     | VSymbolic sv ->
         [%sanity_check] span (config.mode = SymbolicMode);
         [%sanity_check] span (sv.sv_ty = TScalar TBool);
@@ -173,14 +161,16 @@ let eval_assertion (config : config) (span : Meta.span) (assertion : assertion)
             (SeLiteral (VBool assertion.expected))
         in
         (* Add the synthesized assertion *)
-        ((ctx, Unit), S.synthesize_assertion ctx assertion.expected v)
+        ( [ (ctx, Unit) ],
+          cc_singleton __FILE__ __LINE__ span
+            (S.synthesize_assertion ctx assertion.expected v) )
     | _ ->
         [%craise] span
           ("Expected a boolean, got: "
           ^ tvalue_to_string ~span:(Some span) ctx v)
   in
   (* Compose and apply *)
-  (st, cc_comp cf_eval_op cf_eval_assert)
+  (ctx_resl, cc_comp cf_eval_op cf_eval_assert)
 
 (** Updates the discriminant of a value at a given place.
 
@@ -781,8 +771,7 @@ and eval_statement_raw (config : config) (st : statement) : stl_cm_fun =
       let ctx, cc = drop_value config st.span p ctx in
       ([ (ctx, Unit) ], cc_singleton __FILE__ __LINE__ st.span cc)
   | Assert (assertion, _on_failure, _) ->
-      let (ctx, res), cc = eval_assertion config st.span assertion ctx in
-      ([ (ctx, res) ], cc_singleton __FILE__ __LINE__ st.span cc)
+      eval_assertion config st.span assertion ctx
   | Call (call, dest, _) -> eval_function_call config st.span call dest ctx
   | Panic _ | UnwindTerminate _ | UndefinedBehavior ->
       (* Evaluate to a panic only if the execution is concrete, otherwise we stop
