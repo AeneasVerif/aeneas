@@ -2352,11 +2352,12 @@ let reorder_loop_inputs_visitor (ctx : ctx) (def : fun_decl) =
             (* Helper to permute the inputs: move element at [idx] to the first position,
                shifting the others *)
             let reorder lst =
-              List.init (List.length lst) (fun i ->
+              let entries = Array.of_list lst in
+              List.init (Array.length entries) (fun i ->
                   let j =
                     if i = 0 then idx else if i <= idx then i - 1 else i
                   in
-                  List.nth lst j)
+                  entries.(j))
             in
 
             (* Reorder loop.inputs and loop_body.inputs *)
