@@ -2282,28 +2282,33 @@ let abs_mut_borrows_loans_in_fixed span (ctx : eval_ctx)
     end
   in
 
+  let check_mut_borrow_loan bid =
+    let abs_or_var, _ = ctx_lookup_loan span ek_all bid ctx in
+    match abs_or_var with
+    | AbsId abs_id -> if AbsId.Set.mem abs_id fixed_abs_ids then raise Found
+    | LocalId _ | DummyVarId _ -> ()
+  in
+
   let visit_borrows =
     object
       inherit [_] iter_eval_ctx as super
 
-      method! visit_borrow_content _ _ =
-        (* We can get there through shared loans: let's just ignore it for now
-           (this function should be used to explore abstractions which don't
-           have remaining loans - see its use below) *)
-        [%internal_error] span
+      (* We get there through the shared value of a shared loan, which may
+         have ended (the abstraction has no remaining loans, but ended shared
+         loans keep their value). Ending the abstraction ends those borrows
+         too (see [end_abs_borrows]), so we treat them like the abstract
+         borrows below. *)
+      method! visit_borrow_content env bc =
+        super#visit_borrow_content env bc;
+        match bc with
+        | VMutBorrow (bid, _) -> check_mut_borrow_loan bid
+        | VSharedBorrow _ | VReservedMutBorrow _ -> ()
 
       method! visit_aborrow_content env lc =
         super#visit_aborrow_content env lc;
         match lc with
         | AMutBorrow (_, bid, _) ->
-            (* Lookup the loan *)
-            let abs_or_var, _ = ctx_lookup_loan span ek_all bid ctx in
-            begin
-              match abs_or_var with
-              | AbsId abs_id ->
-                  if AbsId.Set.mem abs_id fixed_abs_ids then raise Found else ()
-              | LocalId _ | DummyVarId _ -> ()
-            end;
+            check_mut_borrow_loan bid;
             super#visit_aborrow_content env lc
         | ASharedBorrow _
         | AIgnoredMutBorrow _
