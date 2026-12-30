@@ -72,6 +72,7 @@ package «tests» {}
 @[default_target] lean_lib Issue804ClosureReturnRef
 @[default_target] lean_lib Issue807MissingSymbolicValue
 @[default_target] lean_lib Issue815GlobalReferencingFallibleGlobal
+@[default_target] lean_lib Issue920BoolCompare
 @[default_target] lean_lib IssueCharon1172
 @[default_target] lean_lib IterAdapters
 @[default_target] lean_lib Iterators
