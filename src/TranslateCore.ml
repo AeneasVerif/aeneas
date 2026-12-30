@@ -17,6 +17,19 @@ type fun_and_loops = {
 type pure_fun_translation_no_loops = Pure.fun_decl
 type pure_fun_translation = fun_and_loops
 
+(** Find the definition generated for a loop ([is_body = false]) or for the body
+    of a loop ([is_body = true]).
+
+    We look it up through its [loop_id] and not by indexing the lists [loops]
+    and [bodies] with the loop id: a loop which is turned into a recursive
+    function has no [Loop] node left, so we generate no body definition for it,
+    and [bodies] skips its id. *)
+let find_loop_decl (trans : fun_and_loops) (loop_id : Pure.LoopId.id)
+    (is_body : bool) : Pure.fun_decl option =
+  List.find_opt
+    (fun (d : Pure.fun_decl) -> d.loop_id = Some (loop_id, is_body))
+    (if is_body then trans.bodies else trans.loops)
+
 let trans_ctx_to_fmt_env (ctx : trans_ctx) : Print.fmt_env =
   Print.Contexts.decls_ctx_to_fmt_env ctx
 

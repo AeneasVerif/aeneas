@@ -220,8 +220,9 @@ let add_type_annotations_to_fun_decl (trans_ctx : trans_ctx)
                 let trans_fun =
                   match lp_id with
                   | None -> trans_fun.f
-                  | Some (lp_id, true) -> Pure.LoopId.nth trans_fun.bodies lp_id
-                  | Some (lp_id, false) -> Pure.LoopId.nth trans_fun.loops lp_id
+                  | Some (lp_id, is_body) ->
+                      [%silent_unwrap] span
+                        (find_loop_decl trans_fun lp_id is_body)
                 in
                 [%ldebug "function name: " ^ trans_fun.name];
                 trans_fun.signature
