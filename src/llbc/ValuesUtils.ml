@@ -255,7 +255,7 @@ let outer_loans_in_value (v : tvalue) : bool =
   with Found -> true
 
 let symbolic_value_is_greedily_expandable (span : Meta.span option)
-    (type_decls : type_decl TypeDeclId.Map.t)
+    (type_decls : type_decl Charon.GAstUtils.TypeDecls.t)
     (type_infos : TypesAnalysis.type_infos) (sv : symbolic_value) : bool =
   if ty_has_borrows span type_infos sv.sv_ty then
     (* Ignore arrays and slices, as we can't expand them *)
@@ -264,7 +264,7 @@ let symbolic_value_is_greedily_expandable (span : Meta.span option)
     | TRef _ -> true
     | TAdt { id; builtin = None; _ } ->
         (* Lookup the type of the ADT to check if we can expand it *)
-        let def = TypeDeclId.Map.find id type_decls in
+        let def = Charon.GAstUtils.TypeDecls.find id type_decls in
         begin
           match def.kind with
           | Struct _ | Enum [] ->
@@ -283,7 +283,7 @@ let symbolic_value_is_greedily_expandable (span : Meta.span option)
   else false
 
 let find_first_expandable_sv_with_borrows (span : Meta.span option)
-    (type_decls : type_decl TypeDeclId.Map.t)
+    (type_decls : type_decl Charon.GAstUtils.TypeDecls.t)
     (type_infos : TypesAnalysis.type_infos) (v : tvalue) : symbolic_value option
     =
   (* The visitor *)
@@ -562,8 +562,8 @@ let close_tepat (span : Meta.span) (pat : tepat) :
 
     Return the opened binder (where the bound variables have been replaced with
     fresh free variables). *)
-let open_binder (span : Meta.span) (pat : tepat) (e : tevalue) : tepat * tevalue
-    =
+let open_binder (span : Meta.span) (fresh_abs_fvar_id : unit -> abs_fvar_id)
+    (pat : tepat) (e : tevalue) : tepat * tevalue =
   (* We start by introducing the free variables in the pattern *)
   (* The map from bound var ids to freshly introduced fvar ids *)
   let m = ref AbsBVarId.Map.empty in
@@ -627,7 +627,8 @@ let close_binder (span : Meta.span) (pat : tepat) (e : tevalue) :
   let e = visitor#visit_tevalue 0 e in
   (pat, e)
 
-let mk_fresh_abs_fvar (ty : ty) : tevalue =
+let mk_fresh_abs_fvar (fresh_abs_fvar_id : unit -> abs_fvar_id) (ty : ty) :
+    tevalue =
   let id = fresh_abs_fvar_id () in
   { value = EFVar id; ty }
 

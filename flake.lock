@@ -11,11 +11,11 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1795103608,
-        "narHash": "sha256-9RFd3rdPSvhJdVtrS4EOP3jaxzdHxOKd3fybimLDyjg=",
+        "lastModified": 1797349652,
+        "narHash": "sha256-L6IP8tzGGNhD4yDSKB7bmOSeQORakJFwhR0qRVqWCTE=",
         "owner": "AeneasVerif",
         "repo": "charon",
-        "rev": "9e193f0317dacc822cc864c1798b117c70dcf7df",
+        "rev": "bea3fcc27f625ee05ffe2a1acd1d761e8d2f32b9",
         "type": "github"
       },
       "original": {
@@ -221,17 +221,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1789630063,
-        "narHash": "sha256-hulcXtNnQVDTPXiC8dQpTX3FPHxklIfX7Cx2kd2GDrM=",
+        "lastModified": 1795604585,
+        "narHash": "sha256-rsB/BPQf+Q9p7O7WhqtmG64b3F175ly7swafxWS1etM=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "a1d497a9415999853809ba22a7959b1c36dc6554",
+        "rev": "67021b279bfffe654a0201ede805748a255ae5a7",
         "type": "github"
       },
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "a1d497a9415999853809ba22a7959b1c36dc6554",
+        "rev": "67021b279bfffe654a0201ede805748a255ae5a7",
         "type": "github"
       }
     },

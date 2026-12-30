@@ -122,8 +122,8 @@ example : Nat.isPowerOfTwo' 65536 := by simp [scalar_tac_simps]
 example : Nat.isPowerOfTwo' (2^256) := by simp [scalar_tac_simps]
 
 theorem Nat.isPowerOfTwo'_iff (n : Nat) :
-  Nat.isPowerOfTwo' n ↔ Nat.isPowerOfTwo n := by
-  simp [Nat.isPowerOfTwo', Nat.isPowerOfTwo]
+  Nat.isPowerOfTwo' n ↔ Nat.IsPowerOfTwo n := by
+  simp [Nat.isPowerOfTwo', Nat.IsPowerOfTwo]
   constructor
   · grind
   · intro h

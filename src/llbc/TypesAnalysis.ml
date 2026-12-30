@@ -236,7 +236,9 @@ let analyze_full_ty (span : Meta.span option) (updated : bool ref)
         mut_regions (* We can have bound vars because of arrows *)
     | RErased -> [%internal_error_opt_span] span
     | RVar (Free rid) -> update_mut_regions_with_rid mut_regions rid
-    | RLub _ -> [%craise_opt_span] span "Unexpected Lub region"
+    | RIntersection _ ->
+        [%craise_opt_span] span "Intersection lifetimes are not supported yet"
+    | RLlo _ -> [%craise_opt_span] span "Unexpected Llo region"
     | RBody _ -> [%craise_opt_span] span "unsupported: Body region"
   in
 
@@ -473,7 +475,10 @@ let analyze_full_ty (span : Meta.span option) (updated : bool ref)
                   if RegionId.Set.mem adt_rid adt_info.mut_regions then
                     update_mut_regions_with_rid mut_regions rid
                   else mut_regions
-              | RLub _ -> [%craise_opt_span] span "Unexpected Lub region"
+              | RIntersection _ ->
+                  [%craise_opt_span] span
+                    "Intersection lifetimes are not supported yet"
+              | RLlo _ -> [%craise_opt_span] span "Unexpected Llo region"
               | RBody _ -> [%craise_opt_span] span "unsupported: Body region")
             ty_info.mut_regions
             (RegionId.mapi (fun adt_rid r -> (adt_rid, r)) generics.regions)
@@ -574,7 +579,7 @@ let analyze_type_declaration_group (span : Meta.span option) (crate : crate)
     List.map
       (fun id ->
         [%unwrap_opt_span] None
-          (TypeDeclId.Map.find_opt id crate.type_decls)
+          (Charon.GAstUtils.TypeDecls.find_opt id crate.type_decls)
           ("Internal error: please report an issue. Missing type declaration \
             of id: " ^ TypeDeclId.to_string id))
       ids
@@ -679,8 +684,8 @@ type region_kind = RkMarked | RkOutlives | RkStatic | RkDefault
       where struct Wrapper<'a, T>(&'a mut T)
       (the outlive projection projects the region of the borrows inside the ADT) *)
 let compute_outlive_proj_ty (span : Meta.span option)
-    (type_decls : type_decl TypeDeclId.Map.t) (regions : RegionId.Set.t)
-    (ty : ty) : RegionId.Set.t =
+    (type_decls : type_decl Charon.GAstUtils.TypeDecls.t)
+    (regions : RegionId.Set.t) (ty : ty) : RegionId.Set.t =
   (* The method is as follows:
 
      1. We visit the type to  compute an "outlive" graph. From the outlive graph
@@ -735,7 +740,10 @@ let compute_outlive_proj_ty (span : Meta.span option)
           | RVar (Free rid) -> RegionId.Set.mem rid regions
           | RVar (Bound _) -> [%craise_opt_span] span "Not handled yet"
           | RStatic -> false
-          | RLub _ -> [%craise_opt_span] span "Unexpected Lub region"
+          | RIntersection _ ->
+              [%craise_opt_span] span
+                "Intersection lifetimes are not supported yet"
+          | RLlo _ -> [%craise_opt_span] span "Unexpected Llo region"
           | RBody _ -> [%craise_opt_span] span "unsupported: Body region"
         in
         if add then (
@@ -759,7 +767,7 @@ let compute_outlive_proj_ty (span : Meta.span option)
                    to check which regions outlive the projected regions. *)
                 let decl =
                   [%silent_unwrap_opt_span] span
-                    (TypeDeclId.Map.find_opt id type_decls)
+                    (Charon.GAstUtils.TypeDecls.find_opt id type_decls)
                 in
                 let { regions; types; const_generics; trait_refs } =
                   adt.generics
@@ -798,7 +806,7 @@ let compute_outlive_proj_ty (span : Meta.span option)
                       [%craise_opt_span] span
                         "Bound regions are not handled yet"
                   | RVar (Free _) -> add_outlives r0 [ r1 ]
-                  | RStatic | RErased | RBody _ | RLub _ ->
+                  | RStatic | RErased | RBody _ | RLlo _ | RIntersection _ ->
                       [%internal_error_opt_span] span
                 in
 
@@ -819,7 +827,7 @@ let compute_outlive_proj_ty (span : Meta.span option)
                     [%cassert_opt_span] span (pred.binder_regions = [])
                       "Bound regions are not supported yet";
                     match pred.binder_value with
-                    | RLub ty, r -> outlive_visitor#visit_ty r ty
+                    | RLlo ty, r -> outlive_visitor#visit_ty r ty
                     | r0, r1 -> visit_region_register_outlive r0 r1)
                   outlives
             | Some (TTuple | TBox | TStr) -> super#visit_ty outer ty
@@ -972,7 +980,8 @@ let compute_outlive_proj_ty (span : Meta.span option)
       in the referent [T]. We track the borrow regions we have dived into to
       check these. *)
 let check_no_bound_free_implied_bounds (span : Meta.span option)
-    (type_decls : type_decl TypeDeclId.Map.t) (tys : ty list) : unit =
+    (type_decls : type_decl Charon.GAstUtils.TypeDecls.t) (tys : ty list) : unit
+    =
   let is_bound (r : region) =
     match r with
     | RVar (Bound _) -> true
@@ -986,10 +995,15 @@ let check_no_bound_free_implied_bounds (span : Meta.span option)
   (* The constraint "[r0] outlives [r1]" is problematic if it relates a
      locally-bound region and a free one. *)
   let check_pair (r0 : region) (r1 : region) : unit =
-    if (is_bound r0 && is_free r1) || (is_free r0 && is_bound r1) then
-      [%craise_opt_span] span
-        "Unimplemented: found an occurrence of a lifetime constraint relating\n\
-        \         a higher-ranked lifetime to a free lifetime."
+    match (r0, r1) with
+    | RIntersection _, _ | _, RIntersection _ ->
+        [%craise_opt_span] span "Intersection lifetimes are not supported yet"
+    | _ ->
+        if (is_bound r0 && is_free r1) || (is_free r0 && is_bound r1) then
+          [%craise_opt_span] span
+            "Unimplemented: found an occurrence of a lifetime constraint \
+             relating\n\
+            \         a higher-ranked lifetime to a free lifetime."
   in
   let regions_of_ty (ty : ty) : region list =
     let acc = ref [] in
@@ -1026,7 +1040,7 @@ let check_no_bound_free_implied_bounds (span : Meta.span option)
                (constraints between its lifetime/type parameters). *)
             (match builtin with
             | None -> (
-                match TypeDeclId.Map.find_opt id type_decls with
+                match Charon.GAstUtils.TypeDecls.find_opt id type_decls with
                 | None -> ()
                 | Some decl ->
                     let subst =
@@ -1037,12 +1051,12 @@ let check_no_bound_free_implied_bounds (span : Meta.span option)
                       Charon.Substitute.predicates_substitute subst
                         decl.generics
                     in
-                    (* [RLub ty] outlives [r] when every region of [ty]
+                    (* [RLlo ty] outlives [r] when every region of [ty]
                        outlives [r]. *)
                     List.iter
                       (fun (p : outlives_pred region_binder) ->
                         match p.binder_value with
-                        | RLub ty, r ->
+                        | RLlo ty, r ->
                             List.iter
                               (fun rt -> check_pair rt r)
                               (regions_of_ty ty)
@@ -1064,7 +1078,8 @@ let check_no_bound_free_implied_bounds (span : Meta.span option)
     well as the types appearing in the (possibly higher-ranked) trait clauses.
 *)
 let check_fun_decl_no_bound_free_implied_bounds
-    (type_decls : type_decl TypeDeclId.Map.t) (f : fun_decl) : unit =
+    (type_decls : type_decl Charon.GAstUtils.TypeDecls.t) (f : fun_decl) : unit
+    =
   let span = Some f.item_meta.span in
   let ({ inputs; output; _ } : fun_sig) = f.signature in
   (* The types mentioned in the (possibly higher-ranked) trait clauses. *)

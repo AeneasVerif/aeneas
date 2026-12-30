@@ -313,12 +313,6 @@ type abs_db_scope_id = int [@@deriving show, eq, ord]
 type abs_bvar_id = AbsBVarId.id [@@deriving show, eq, ord]
 type abs_fvar_id = AbsFVarId.id [@@deriving show, eq, ord]
 
-let ( abs_fvar_id_counter,
-      marked_abs_fvar_ids,
-      marked_abs_fvar_ids_insert_from_int,
-      fresh_abs_fvar_id ) =
-  AbsFVarId.fresh_marked_stateful_generator ()
-
 (** The [Id] module for dummy variables in environments.
 
     Dummy variables are used to store values that we don't want to forget in the

@@ -1,1 +1,0 @@
-../../../documentation/skills/proof-patterns.instructions.md
