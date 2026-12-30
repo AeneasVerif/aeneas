@@ -43,12 +43,14 @@ package «tests» {}
 @[default_target] lean_lib DropBug
 @[default_target] lean_lib Dyn
 @[default_target] lean_lib DynamicSize
+@[default_target] lean_lib DynTraitFieldsSafe
 @[default_target] lean_lib FnPtrGeneric
 @[default_target] lean_lib FromTo
 @[default_target] lean_lib GenericUnitOutput
 @[default_target] lean_lib Hashmap
 @[default_target] lean_lib HigherRankedTraitBounds
 @[default_target] lean_lib Into
+@[default_target] lean_lib IoErrorNew
 @[default_target] lean_lib Issue1043IteratorMethods
 @[default_target] lean_lib Issue1044OpaqueTuple
 @[default_target] lean_lib Issue1138SlicePositivity
