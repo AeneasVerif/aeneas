@@ -191,6 +191,11 @@ let lean_builtin_types =
     mk_type "core::sync::atomic::AtomicBool" "core.sync.atomic.AtomicBool";
     (* file: "Aeneas/Std/Core/Atomic.lean", line: 12 *)
     mk_type "core::sync::atomic::AtomicU32" "core.sync.atomic.AtomicU32";
+    (* file: "Aeneas/Std/Std/HashSet.lean", line: 16 *)
+    mk_type "std::collections::hash::set::HashSet"
+      "std.collections.hash.set.HashSet";
+    (* file: "Aeneas/Std/Std/HashSet.lean", line: 9 *)
+    mk_type "std::hash::random::RandomState" "std.hash.random.RandomState";
   ]
 
 let lean_builtin_consts = []
@@ -1407,6 +1412,16 @@ let lean_builtin_funs =
       "core.str.iter.IteratorChars.next";
     (* file: "Aeneas/Std/StringIter.lean", line: 31 *)
     mk_fun "core::str::{str}::chars" "core.str.Str.chars";
+    (* file: "Aeneas/Std/Std/HashSet.lean", line: 32 *)
+    mk_fun
+      "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
+       @S, @A>}::is_empty"
+      "std.collections.hash.set.HashSet.is_empty";
+    (* file: "Aeneas/Std/Std/HashSet.lean", line: 22 *)
+    mk_fun
+      "std::collections::hash::set::{std::collections::hash::set::HashSet<@T, \
+       std::hash::random::RandomState, alloc::alloc::Global>}::new"
+      "std.collections.hash.set.HashSet.new";
     (* file: "Aeneas/Std/Std/Io.lean", line: 7 *)
     mk_fun "std::io::stdio::_print" "std.io.stdio._print";
   ]
