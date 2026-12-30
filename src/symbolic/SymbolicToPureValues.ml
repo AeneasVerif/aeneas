@@ -309,7 +309,17 @@ let gtranslate_adt_fields ~(project_borrows : bool)
   let span = ctx.span in
   (* We do not do the same thing depending on whether we visit a tuple
      or a "regular" ADT *)
-  let adt = TypesUtils.ty_as_adt av_ty in
+  let adt =
+    match av_ty with
+    | T.TAdt adt -> adt
+    | _ ->
+        (* An array of borrows built in a function body is a concrete value
+           (see [eval_rvalue_aggregate]): its fields can't be translated to
+           an ADT pattern or expression *)
+        [%craise] span
+          "Arrays of mutable borrows built in a function body are not \
+           supported yet as function arguments or return values"
+  in
   (* Check if the ADT contains borrows *)
   let proj_kind = compute_proj_kind av in
   [%ldebug

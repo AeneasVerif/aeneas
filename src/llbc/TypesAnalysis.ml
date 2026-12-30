@@ -608,7 +608,11 @@ let analyze_type_declaration_group (span : Meta.span option) (crate : crate)
   in
   analyze infos
 
-let ty_replace_body_regions_with_free_regions (ty : ty) : ty =
+(** Replace the body regions and the erased regions with fresh free regions.
+
+    The types of the values in a function body have erased regions (see
+    [PrePasses.erase_body_regions]), but the analysis expects free regions. *)
+let ty_replace_body_and_erased_regions_with_free_regions (ty : ty) : ty =
   (* Find the maximum free region id *)
   let max = ref (-1) in
   let visitor =
@@ -639,8 +643,10 @@ let ty_replace_body_regions_with_free_regions (ty : ty) : ty =
         | None ->
             let fid = fresh_fid () in
             map := RegionId.Map.add rid fid !map;
-            RVar (Free rid)
-        | Some rid -> RVar (Free rid)
+            RVar (Free fid)
+        | Some fid -> RVar (Free fid)
+
+      method! visit_RErased _ = RVar (Free (fresh_fid ()))
     end
   in
   visitor#visit_ty () ty
@@ -650,9 +656,9 @@ let ty_replace_body_regions_with_free_regions (ty : ty) : ty =
 let analyze_ty (span : Meta.span option) (infos : type_infos) (ty : ty) :
     ty_info =
   [%ltrace "ty:\n" ^ show_ty ty];
-  (* Replace the body regions with fresh free regions - this makes the
-     implementation easier *)
-  let ty = ty_replace_body_regions_with_free_regions ty in
+  (* Replace the body regions and the erased regions with fresh free regions -
+     this makes the implementation easier *)
+  let ty = ty_replace_body_and_erased_regions_with_free_regions ty in
   (* We don't use [updated] but need to give it as parameter *)
   let updated = ref false in
   let ty_info =
