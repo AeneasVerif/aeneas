@@ -25,8 +25,8 @@ noncomputable section
 
 namespace io_error_new
 
-/-- Trait implementation: [alloc::boxed::convert::{impl core::convert::From<&'_1 str> for alloc::boxed::Box<(dyn core::error::Error + 'a)>}]
-    Source: '/rustc/library/alloc/src/boxed/convert.rs', lines 631:0-631:57
+/-- Trait implementation: [alloc::boxed::convert::{impl core::convert::From<&'_1 str> for alloc::boxed::Box<(dyn core::error::Error + TraitDecl@7 + TraitDecl@8 + 'a)>}]
+    Source: '/rustc/library/alloc/src/boxed/convert.rs', lines 636:0-636:57
     Name pattern: [core::convert::From<Box<@>, &'0 str>] -/
 @[reducible, rust_trait_impl "core::convert::From<Box<@>, &'0 str>"]
 def Box.Insts.CoreConvertFromShared0Str : core.convert.From (Dyn (fun _dyn =>

@@ -21,8 +21,8 @@ set_option maxHeartbeats 1000000
 set_option maxRecDepth 2048
 open io_error_new
 
-/-- [alloc::boxed::convert::{impl core::convert::From<&'_1 str> for alloc::boxed::Box<(dyn core::error::Error + 'a)>}::from]:
-    Source: '/rustc/library/alloc/src/boxed/convert.rs', lines 647:4-647:59
+/-- [alloc::boxed::convert::{impl core::convert::From<&'_1 str> for alloc::boxed::Box<(dyn core::error::Error + TraitDecl@7 + TraitDecl@8 + 'a)>}::from]:
+    Source: '/rustc/library/alloc/src/boxed/convert.rs', lines 652:4-652:59
     Name pattern: [alloc::boxed::convert::{core::convert::From<Box<@>, &'0 str>}::from]
     Visibility: public -/
 @[rust_fun

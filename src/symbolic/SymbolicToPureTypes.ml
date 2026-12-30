@@ -253,8 +253,56 @@ and translate_generic_params (span : Meta.span option)
   in
   ({ types; const_generics; trait_clauses }, { trait_type_constraints })
 
+(* The regions of a trait object are ignored by type analysis. In a field, a
+   non-static object could therefore own a mutable borrow without making the
+   containing ADT part of that borrow's backward value. A shared reference
+   does not protect the object because it may use interior mutability. *)
+let check_field_dyn_regions (span : Meta.span) (ty : T.ty) : unit =
+  let non_static_regions (pred : T.dyn_predicate) : T.region list =
+    let regions = ref [] in
+    let visitor =
+      object
+        inherit [_] Types.iter_ty
+
+        method! visit_region _ r =
+          match r with
+          | RStatic | RLlo _ | RVar (Bound _) -> ()
+          | _ -> regions := r :: !regions
+      end
+    in
+    visitor#visit_dyn_predicate () pred;
+    !regions
+  in
+  let visitor =
+    object
+      inherit [_] Types.iter_ty as super
+
+      method! visit_TRef enclosing_mut r ty rkind =
+        let enclosing_mut =
+          match rkind with
+          | RShared -> None
+          | RMut -> Option.map (fun rs -> r :: rs) enclosing_mut
+        in
+        super#visit_TRef enclosing_mut r ty rkind
+
+      method! visit_TDynTrait enclosing_mut pred =
+        List.iter
+          (fun r ->
+            [%cassert] span
+              (match enclosing_mut with
+              | None -> false
+              | Some enclosing_mut -> List.mem r enclosing_mut)
+              "Unsupported: a trait object in a type field can hide a mutable \
+               borrow. Use a static object or a mutable borrow with the \
+               object's lifetime.")
+          (non_static_regions pred)
+    end
+  in
+  visitor#visit_ty (Some []) ty
+
 let translate_field (span : Meta.span) (f : T.field) : field =
   let field_name = if f.is_positional then None else Some f.field_name in
+  check_field_dyn_regions span f.field_ty;
   let field_ty = translate_sty (Some span) f.field_ty in
   let field_attr_info = f.attr_info in
   { field_name; field_ty; field_attr_info }
