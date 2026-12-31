@@ -82,12 +82,12 @@ theorem core.num.checked_rem_IScalar_bv_spec {ty} (x y : IScalar ty) :
 
 iscalar @[step_pure «%S».checked_rem x y]
 theorem «%S».checked_rem_bv_spec (x y : «%S») :
-  match core.num.checked_rem_IScalar x y with
+  match «%S».checked_rem x y with
   | some z => y.val ≠ 0 ∧ ¬ (x.val = IScalar.min .«%S» ∧ y.val = -1) ∧
     z.val = Int.tmod x.val y.val ∧ z.bv = BitVec.srem x.bv y.bv
   | none => y.val = 0 ∨ (x.val = IScalar.min .«%S» ∧ y.val = -1) := by
   have := core.num.checked_rem_IScalar_bv_spec x y
-  simp_all only [«%S».bv]
+  simp_all only [«%S».checked_rem, «%S».bv]
   cases h: core.num.checked_rem_IScalar x y <;> simp_all
 
 end Aeneas.Std

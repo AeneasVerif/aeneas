@@ -38,4 +38,41 @@ def rem_i8 (x : Std.I8) (y : Std.I8) : Result Std.I8 := do
 def checked_rem_i32 (x : Std.I32) (y : Std.I32) : Result (Option Std.I32) := do
   ok (I32.checked_rem x y)
 
+/-- [signed_rem_overflow::test_checked_rem_overflow]:
+    Source: 'tests/src/signed-rem-overflow.rs', lines 23:0-25:1
+    Visibility: public -/
+def test_checked_rem_overflow : Result Unit := do
+  let o ← checked_rem_i32 core.num.I32.MIN (-1)#i32
+  let b := core.option.Option.is_none o
+  massert b
+
+/- Unit test for [signed_rem_overflow::test_checked_rem_overflow] -/
+#guard (test_checked_rem_overflow).reducesTo ()
+
+/-- [signed_rem_overflow::test_checked_rem_zero_divisor]:
+    Source: 'tests/src/signed-rem-overflow.rs', lines 28:0-30:1
+    Visibility: public -/
+def test_checked_rem_zero_divisor : Result Unit := do
+  let o ← checked_rem_i32 1#i32 0#i32
+  let b := core.option.Option.is_none o
+  massert b
+
+/- Unit test for [signed_rem_overflow::test_checked_rem_zero_divisor] -/
+#guard (test_checked_rem_zero_divisor).reducesTo ()
+
+/-- [signed_rem_overflow::test_rem_no_overflow]:
+    Source: 'tests/src/signed-rem-overflow.rs', lines 33:0-37:1
+    Visibility: public -/
+def test_rem_no_overflow : Result Unit := do
+  let i ← rem_i32 core.num.I32.MIN 1#i32
+  massert (i = 0#i32)
+  let i1 ← rem_i8 (-127)#i8 (-1)#i8
+  massert (i1 = 0#i8)
+  let o ← checked_rem_i32 (-7)#i32 3#i32
+  let i2 ← core.option.Option.unwrap o
+  massert (i2 = (-1)#i32)
+
+/- Unit test for [signed_rem_overflow::test_rem_no_overflow] -/
+#guard (test_rem_no_overflow).reducesTo ()
+
 end signed_rem_overflow

@@ -18,3 +18,20 @@ pub fn rem_i8(x: i8, y: i8) -> i8 {
 pub fn checked_rem_i32(x: i32, y: i32) -> Option<i32> {
     x.checked_rem(y)
 }
+
+#[verify::test]
+pub fn test_checked_rem_overflow() {
+    assert!(checked_rem_i32(i32::MIN, -1).is_none());
+}
+
+#[verify::test]
+pub fn test_checked_rem_zero_divisor() {
+    assert!(checked_rem_i32(1, 0).is_none());
+}
+
+#[verify::test]
+pub fn test_rem_no_overflow() {
+    assert!(rem_i32(i32::MIN, 1) == 0);
+    assert!(rem_i8(-127, -1) == 0);
+    assert!(checked_rem_i32(-7, 3).unwrap() == -1);
+}
