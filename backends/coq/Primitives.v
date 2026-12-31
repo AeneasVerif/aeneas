@@ -824,6 +824,7 @@ Definition alloc_vec_Vec_to_list {T: Type} (v: alloc_vec_Vec T) : list T := proj
 Definition alloc_vec_Vec_length {T: Type} (v: alloc_vec_Vec T) : Z := Z.of_nat (length (alloc_vec_Vec_to_list v)).
 
 Definition alloc_vec_Vec_new (T: Type) : alloc_vec_Vec T := (exist _ [] le_0_usize_max).
+Definition alloc_vec_Vec_with_capacity (T: Type) (_: usize) : alloc_vec_Vec T := alloc_vec_Vec_new T.
 
 Lemma alloc_vec_Vec_len_in_usize {T} (v: alloc_vec_Vec T) : usize_min <= alloc_vec_Vec_length v <= usize_max.
 Proof.
@@ -1063,5 +1064,13 @@ Axiom alloc_vec_Vec_index_eq : forall {a : Type} (v : alloc_vec_Vec a) (i : usiz
 Axiom alloc_vec_Vec_index_mut_eq : forall {a : Type} (v : alloc_vec_Vec a) (i : usize) (x : a),
   alloc_vec_Vec_index_mut (core_slice_index_SliceIndexUsizeSliceInst a) v i =
     alloc_vec_Vec_index_mut_usize v i.
+
+Inductive control_flow (B C : Type) :=
+| Cont : B -> control_flow B C
+| Done : C -> control_flow B C.
+Arguments Cont {_ _} _.
+Arguments Done {_ _} _.
+
+Axiom loop : forall {B C : Type}, (B -> result (control_flow B C)) -> B -> result C.
 
 End Primitives.

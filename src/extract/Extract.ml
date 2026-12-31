@@ -119,7 +119,7 @@ let extract_adt_g_value (span : Meta.span)
       let use_parentheses, lb, rb =
         if List.length field_values = 1 then (false, "", "")
         else if
-          backend () = Coq && is_single_pat && List.length field_values > 2
+          backend () = Coq && is_single_pat && List.length field_values >= 2
         then (true, "'(", ")")
         else (true, "(", ")")
       in
@@ -1248,15 +1248,15 @@ and extract_Lambda (span : Meta.span) (ctx : extraction_ctx) (fmt : F.formatter)
   (* Print the lambda - note that there should always be at least one variable *)
   [%sanity_check] span (xl <> []);
   F.pp_print_string fmt "fun";
-  let with_type =
-    match backend () with
-    | Coq -> true
-    | _ -> false
-  in
   let ctx =
     List.fold_left
-      (fun ctx x ->
+      (fun ctx (x : tpat) ->
         F.pp_print_space fmt ();
+        let with_type =
+          match (backend (), x.pat) with
+          | Coq, (POpen _ | PIgnored) -> true
+          | _ -> false
+        in
         extract_tpat span ctx fmt ~is_let:true ~inside:true ~with_type x)
       ctx xl
   in
