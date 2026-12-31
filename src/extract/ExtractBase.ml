@@ -509,6 +509,10 @@ let names_maps_add_function (id_to_string : id -> string)
 
 let bool_name () = if backend () = Lean then "Bool" else "bool"
 let char_name () = if backend () = Lean then "Char" else "char"
+let unit_name () =
+  match backend () with
+  | Lean -> "Unit"
+  | Coq | FStar | HOL4 -> "unit"
 
 (** Small helper to compute the name of an int type *)
 let int_name (int_ty : integer_type) : string =
@@ -1295,7 +1299,8 @@ let initialize_names_maps () : names_maps =
   let mk_int_name s = prefix ^ int_name s in
   let int_names = List.map mk_int_name T.all_int_types in
   let keywords =
-    List.concat [ [ bool_name (); char_name () ]; int_names; init.keywords ]
+    List.concat
+      [ [ bool_name (); char_name (); unit_name () ]; int_names; init.keywords ]
   in
   let names_set = StringSet.empty in
   let name_to_id = StringMap.empty in
