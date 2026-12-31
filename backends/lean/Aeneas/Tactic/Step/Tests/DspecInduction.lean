@@ -125,7 +125,7 @@ theorem pseudo_random_spec :
   generalize 0#u32 = x
   revert x
   dspec_induction loop
-  intros loop' ih x
+  intros loop' _ ih x
   simp only
   unfold pseudo_random_loop.body
   simp
@@ -155,8 +155,9 @@ partial_fixpoint
 info: Aeneas.DspecInduction.Test.first_arg_const.fixpoint_induct (x : ℕ) (motive : (ℕ → Result ℕ) → Prop)
   (adm : Lean.Order.admissible motive)
   (h :
-    ∀ (first_arg_const : ℕ → Result ℕ),
-      motive first_arg_const → motive fun y => if x = 0 then ok 0 else first_arg_const (y + 1)) :
+    ∀ (first_arg_const' : ℕ → Result ℕ),
+      Lean.Order.PartialOrder.rel first_arg_const' (first_arg_const x) →
+        motive first_arg_const' → motive fun y => if x = 0 then ok 0 else first_arg_const' (y + 1)) :
   motive (first_arg_const x)
 -/
 #guard_msgs in
@@ -166,8 +167,9 @@ info: Aeneas.DspecInduction.Test.first_arg_const.fixpoint_induct (x : ℕ) (moti
 info: Aeneas.DspecInduction.Test.second_arg_const.fixpoint_induct (y : ℕ) (motive : (ℕ → Result ℕ) → Prop)
   (adm : Lean.Order.admissible motive)
   (h :
-    ∀ (second_arg_const : ℕ → Result ℕ),
-      motive second_arg_const → motive fun x => if y = 0 then ok 0 else second_arg_const (x + 1)) :
+    ∀ (second_arg_const' : ℕ → Result ℕ),
+      (Lean.Order.PartialOrder.rel second_arg_const' fun x => second_arg_const x y) →
+        motive second_arg_const' → motive fun x => if y = 0 then ok 0 else second_arg_const' (x + 1)) :
   motive fun x => second_arg_const x y
 -/
 #guard_msgs in
@@ -176,7 +178,7 @@ info: Aeneas.DspecInduction.Test.second_arg_const.fixpoint_induct (y : ℕ) (mot
 example x y : (first_arg_const x y) ⦃fun x => x = 0⦄div := by
   revert y
   dspec_induction first_arg_const
-  intros first_arg_const' ih y
+  intros first_arg_const' _ ih y
   split
   · simp
   · apply ih
@@ -184,7 +186,7 @@ example x y : (first_arg_const x y) ⦃fun x => x = 0⦄div := by
 example x y : (second_arg_const x y) ⦃fun x => x = 0⦄div := by
   revert x
   dspec_induction second_arg_const
-  intros second_arg_const' ih y
+  intros second_arg_const' _ ih y
   split
   · simp
   · apply ih

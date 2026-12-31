@@ -1162,7 +1162,7 @@ let bound_inputs_outputs_add_borrow (span : Meta.span) (bid : BorrowId.id)
 (** Given an input loan, consume a registered output borrow. If there is no such
     output borrow, register the input (it will be an input of the composed
     continuation. *)
-let bound_inputs_outputs_update_input_loan (span : Meta.span)
+let bound_inputs_outputs_update_input_loan (span : Meta.span) (ctx : eval_ctx)
     (bid : BorrowId.id) (ty : ty) (pm : proj_marker)
     (out : bound_inputs_outputs) : bound_inputs_outputs * tevalue =
   match BorrowId.Map.find_opt bid out.borrows with
@@ -1173,7 +1173,7 @@ let bound_inputs_outputs_update_input_loan (span : Meta.span)
       let fid, input_loans =
         match BorrowId.Map.find_opt bid out.input_loans with
         | None ->
-            let fid = fresh_abs_fvar_id () in
+            let fid = ctx.fresh_abs_fvar_id () in
             (fid, BorrowId.Map.add bid (fid, [ pm ], ty) out.input_loans)
         | Some (fid, pml, ty') ->
             (fid, BorrowId.Map.add bid (fid, pm :: pml, ty') out.input_loans)
@@ -1254,7 +1254,7 @@ let bound_inputs_outputs_update_input_symbolic (span : Meta.span)
       let fid, input_symbolic =
         match SymbolicValueId.Map.find_opt sid out.input_symbolic with
         | None ->
-            let fid = fresh_abs_fvar_id () in
+            let fid = ctx.fresh_abs_fvar_id () in
             ( fid,
               SymbolicValueId.Map.add sid (fid, [ pm ], proj_ty, ty)
                 out.input_symbolic )
@@ -1346,7 +1346,7 @@ let bind_outputs_from_output_input (span : Meta.span) (ctx : eval_ctx)
         (* Explore the bound expression *)
         let bvalue = update_input regions bvalue in
         (* Open the pattern *)
-        let pat, next = open_binder span pat next in
+        let pat, next = open_binder span ctx.fresh_abs_fvar_id pat next in
         (* Explore the inner expression *)
         let next = update_input regions' next in
         (* Close the let (and the binders) *)
@@ -1382,7 +1382,7 @@ let bind_outputs_from_output_input (span : Meta.span) (ctx : eval_ctx)
           | EMutLoan (pm, bid, child) ->
               [%cassert] span (is_eignored child.value) "Unimplemented";
               let bound', e =
-                bound_inputs_outputs_update_input_loan span bid input.ty pm
+                bound_inputs_outputs_update_input_loan span ctx bid input.ty pm
                   !bound
               in
               bound := bound';
@@ -1452,7 +1452,7 @@ let bind_outputs_from_output_input (span : Meta.span) (ctx : eval_ctx)
           | EMutBorrow (pm, bid, child) ->
               [%cassert] span (is_eignored child.value) "Unimplemented";
               (* Compute the binding pattern *)
-              let fid = fresh_abs_fvar_id () in
+              let fid = ctx.fresh_abs_fvar_id () in
               let pat : tepat = { pat = POpen fid; ty = output.ty } in
               (* We need to register the binding *)
               bound :=
@@ -1492,7 +1492,7 @@ let bind_outputs_from_output_input (span : Meta.span) (ctx : eval_ctx)
               (* Compute the binding pattern *)
               let { sv_id; proj_ty } : esymbolic_proj = proj in
               [%sanity_check] span (loans = []);
-              let fid = fresh_abs_fvar_id () in
+              let fid = ctx.fresh_abs_fvar_id () in
               let pat : tepat = { pat = POpen fid; ty = output.ty } in
               (* We need to register the binding *)
               let norm_ty = normalize_proj_ty regions proj_ty in

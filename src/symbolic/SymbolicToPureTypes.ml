@@ -401,7 +401,7 @@ let rec translate_fwd_ty (span : Meta.span option) (decls_ctx : C.decls_ctx)
       | T.Fun fid ->
           let fdecl =
             [%unwrap_opt_span] span
-              (FunDeclId.Map.find_opt fid decls_ctx.fun_ctx.fun_decls)
+              (FunDecls.find_opt fid decls_ctx.fun_ctx.fun_decls)
               "Could not lookup a function declaration"
           in
           let sigs = translate_fun_sigs_from_decl decls_ctx fdecl in
@@ -806,7 +806,9 @@ and translate_inst_fun_sig_to_decomposed_fun_type (span : Meta.span option)
         [%craise_opt_span] span
           ("Unexpected bound region: "
           ^ Charon.Print.region_db_var_to_pretty_string var)
-    | RLub _ -> [%craise_opt_span] span "Unexpected Lub region"
+    | RIntersection _ ->
+        [%craise_opt_span] span "Intersection lifetimes are not supported yet"
+    | RLlo _ -> [%craise_opt_span] span "Unexpected Llo region"
     | RBody _ -> [%craise_opt_span] None "unsupported: Body region"
     | RVar (Free _) -> (
         match TypesUtils.RegionMap.find_opt r rg_to_gr_id with

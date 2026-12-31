@@ -104,7 +104,7 @@ theorem ltOfRustOrder
   ∀ a b, H.cmp a b ⦃ o => o = .Less ⦄ -> a < b := by
   intro a b Hcmp
   -- why the typeclass search doesn't work here?
-  refine' (@compare_lt_iff_lt T LO).1 _
+  refine (@compare_lt_iff_lt T LO).1 ?_
   have Hcompare := (rustCmpEq H).mp Hcmp
   simp [Hcompare, avl.Ordering.toLeanOrdering]
 
@@ -113,7 +113,7 @@ theorem gtOfRustOrder
   [Spec: OrdSpecSymmetry H]:
   ∀ a b, H.cmp a b ⦃ o => o = .Greater ⦄ -> b < a := by
   intro a b Hcmp
-  refine' @ltOfRustOrder _ H _ Spec.toOrdSpec _ _ _
+  refine @ltOfRustOrder _ H _ Spec.toOrdSpec _ _ ?_
   rewrite [oppositeRustOrder]
   simpa using Hcmp
 

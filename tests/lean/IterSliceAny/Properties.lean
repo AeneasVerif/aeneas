@@ -53,7 +53,7 @@ theorem any_stops_after_match_spec :
     omega
   unfold core.slice.iter.IteratorSliceIter.next
   step*
-  all_goals simp_all [core.option.Option.unwrap, massert, WP.spec_ok]
+  simp_all [core.option.Option.unwrap, massert, WP.spec_ok]
 
 /-- When no element matches, `any` leaves the translated iterator exhausted. -/
 theorem any_exhausts_without_match_spec :

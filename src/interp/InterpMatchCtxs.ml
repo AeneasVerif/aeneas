@@ -717,7 +717,9 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
               let input = { value; ty = ty_with_regions } in
 
               (* Create the let-binding *)
-              let fvar = mk_fresh_abs_fvar ty_with_regions in
+              let fvar =
+                mk_fresh_abs_fvar ctx0.fresh_abs_fvar_id ty_with_regions
+              in
               let pair = mk_etuple ~borrow_proj:false [ fvar; fvar ] in
               let pat = mk_epat_from_fvar fvar in
               mk_let span regions pat input pair
@@ -1111,7 +1113,7 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
             let loan : tevalue = { value = ELoan loan; ty = borrow_ty } in
 
             (* Create the let-binding *)
-            let fvar = mk_fresh_abs_fvar borrow_ty in
+            let fvar = mk_fresh_abs_fvar ctx0.fresh_abs_fvar_id borrow_ty in
             let pair = mk_etuple ~borrow_proj:false [ fvar; fvar ] in
             let pat = mk_epat_from_fvar fvar in
             mk_let span owned pat loan pair
@@ -1418,7 +1420,9 @@ module MakeJoinMatcher (S : MatchJoinState) : PrimMatcher = struct
                   let input : tevalue =
                     let loan = proj_svj in
                     (* Create the let-binding *)
-                    let fvar = mk_fresh_abs_fvar proj_ty in
+                    let fvar =
+                      mk_fresh_abs_fvar ctx0.fresh_abs_fvar_id proj_ty
+                    in
                     let pair = mk_etuple ~borrow_proj:false [ fvar; fvar ] in
                     let pat = mk_epat_from_fvar fvar in
                     mk_let span owned pat loan pair

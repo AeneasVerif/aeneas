@@ -48,13 +48,6 @@ def u64_partial_cmp
 @[reducible]
 def Wrap := Std.U64
 
-/-- Trait implementation: [order::{impl core::marker::StructuralPartialEq for order::Wrap}]
-    Source: 'tests/src/order.rs', lines 23:9-23:18 -/
-@[reducible]
-def Wrap.Insts.CoreMarkerStructuralPartialEq : core.marker.StructuralPartialEq
-  Wrap := {
-}
-
 /-- [order::{impl core::cmp::PartialEq<order::Wrap> for order::Wrap}::eq]:
     Source: 'tests/src/order.rs', lines 23:9-23:18
     Visibility: public -/
@@ -67,6 +60,13 @@ def Wrap.Insts.CoreCmpPartialEqWrap.eq
 @[reducible]
 def Wrap.Insts.CoreCmpPartialEqWrap : core.cmp.PartialEq Wrap Wrap := {
   eq := Wrap.Insts.CoreCmpPartialEqWrap.eq
+}
+
+/-- Trait implementation: [order::{impl core::marker::StructuralPartialEq for order::Wrap}]
+    Source: 'tests/src/order.rs', lines 23:9-23:18 -/
+@[reducible]
+def Wrap.Insts.CoreMarkerStructuralPartialEq : core.marker.StructuralPartialEq
+  Wrap := {
 }
 
 /-- [order::{impl core::cmp::Eq for order::Wrap}::assert_fields_are_eq]:
@@ -277,13 +277,6 @@ inductive Rank where
 | Mid : Rank
 | High : Rank
 
-/-- Trait implementation: [order::{impl core::marker::StructuralPartialEq for order::Rank}]
-    Source: 'tests/src/order.rs', lines 87:9-87:18 -/
-@[reducible]
-def Rank.Insts.CoreMarkerStructuralPartialEq : core.marker.StructuralPartialEq
-  Rank := {
-}
-
 /-- [order::{impl core::cmp::PartialEq<order::Rank> for order::Rank}::eq]:
     Source: 'tests/src/order.rs', lines 87:9-87:18
     Visibility: public -/
@@ -298,6 +291,13 @@ def Rank.Insts.CoreCmpPartialEqRank.eq
 @[reducible]
 def Rank.Insts.CoreCmpPartialEqRank : core.cmp.PartialEq Rank Rank := {
   eq := Rank.Insts.CoreCmpPartialEqRank.eq
+}
+
+/-- Trait implementation: [order::{impl core::marker::StructuralPartialEq for order::Rank}]
+    Source: 'tests/src/order.rs', lines 87:9-87:18 -/
+@[reducible]
+def Rank.Insts.CoreMarkerStructuralPartialEq : core.marker.StructuralPartialEq
+  Rank := {
 }
 
 /-- Trait implementation: [order::{impl core::cmp::Eq for order::Rank}]
