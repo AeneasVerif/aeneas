@@ -624,7 +624,7 @@ let () =
         in
         (* Filter the definitions *)
         let type_decls =
-          Types.TypeDeclId.Map.filter
+          Charon.GAstUtils.TypeDecls.filter
             (fun _ (d : Types.type_decl) ->
               let names_map = ExtractBuiltin.builtin_types_map () in
               (not d.item_meta.is_local)
@@ -632,7 +632,7 @@ let () =
             type_decls
         in
         let fun_decls =
-          LlbcAst.FunDeclId.Map.filter
+          Charon.GAstUtils.FunDecls.filter
             (fun _ (d : LlbcAst.fun_decl) ->
               let names_map = ExtractBuiltin.builtin_funs_map () in
               (not d.item_meta.is_local)
@@ -645,7 +645,7 @@ let () =
             fun_decls
         in
         let global_decls =
-          LlbcAst.GlobalDeclId.Map.filter
+          Charon.GAstUtils.GlobalDecls.filter
             (fun _ (d : LlbcAst.global_decl) ->
               let globals_map = ExtractBuiltin.builtin_globals_map () in
               (not d.item_meta.is_local)
@@ -653,7 +653,7 @@ let () =
             global_decls
         in
         let trait_decls =
-          LlbcAst.TraitDeclId.Map.filter
+          Charon.GAstUtils.TraitDecls.filter
             (fun _ (d : LlbcAst.trait_decl) ->
               let names_map = ExtractBuiltin.builtin_trait_decls_map () in
               (not d.item_meta.is_local)
@@ -665,7 +665,8 @@ let () =
             (fun (d : LlbcAst.trait_impl) ->
               let names_map = ExtractBuiltin.builtin_trait_impls_map () in
               match
-                LlbcAst.TraitDeclId.Map.find_opt d.impl_trait.id m.trait_decls
+                Charon.GAstUtils.TraitDecls.find_opt d.impl_trait.id
+                  m.trait_decls
               with
               | None -> None (* Just ignore it *)
               | Some trait_decl ->
@@ -676,7 +677,7 @@ let () =
                             d.impl_trait.generics names_map)
                   then Some (d, trait_decl)
                   else None)
-            (LlbcAst.TraitImplId.Map.values trait_impls)
+            (Charon.GAstUtils.TraitImpls.values trait_impls)
         in
         (* Print *)
         let fmt_env = Print.crate_to_fmt_env m in
@@ -689,7 +690,7 @@ let () =
               in
               "Type decl (pattern: [" ^ pattern ^ "]]):\n"
               ^ Print.type_decl_to_string fmt_env d)
-            (Types.TypeDeclId.Map.values type_decls)
+            (Charon.GAstUtils.TypeDecls.values type_decls)
         in
         let fun_decls =
           List.map
@@ -708,7 +709,7 @@ let () =
                 with _ -> "UNKNOWN"
               in
               "Fun decl (pattern: [" ^ pattern ^ "]]):\n" ^ d)
-            (LlbcAst.FunDeclId.Map.values fun_decls)
+            (Charon.GAstUtils.FunDecls.values fun_decls)
         in
         let global_decls =
           List.map
@@ -719,7 +720,7 @@ let () =
               in
               "Global decl (pattern: [" ^ pattern ^ "]]):\n"
               ^ Print.global_decl_to_string fmt_env "" "  " d)
-            (LlbcAst.GlobalDeclId.Map.values global_decls)
+            (Charon.GAstUtils.GlobalDecls.values global_decls)
         in
         let trait_decls =
           List.map
@@ -730,7 +731,7 @@ let () =
               in
               "Trait decl (pattern: [" ^ pattern ^ "]]):\n"
               ^ Print.trait_decl_to_string fmt_env "" "  " d)
-            (LlbcAst.TraitDeclId.Map.values trait_decls)
+            (Charon.GAstUtils.TraitDecls.values trait_decls)
         in
         let trait_impls =
           List.map

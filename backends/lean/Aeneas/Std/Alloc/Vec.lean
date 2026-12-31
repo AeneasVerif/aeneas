@@ -180,7 +180,7 @@ theorem Vec.push_spec {α : Type u} (v : Vec α) (x : α) (h : v.val.length < Us
 
 @[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::insert" (keepParams := [true, false])]
 def Vec.insert {α : Type u} (v: Vec α) (i: Usize) (x: α) : Result (Vec α) :=
-  if i.val < v.length then
+  if i.val ≤ v.length then
     if h : v.length < Usize.max then
       ok (.from (v.val.insertIdx i x)
         (List.length_insertIdx_le_succ.trans (Nat.succ_le_of_lt h)))
@@ -191,7 +191,7 @@ def Vec.insert {α : Type u} (v: Vec α) (i: Usize) (x: α) : Result (Vec α) :=
 
 @[step]
 theorem Vec.insert_spec {α : Type u} (v: Vec α) (i: Usize) (x: α)
-  (hbound : i.val < v.length)
+  (hbound : i.val ≤ v.length)
   (hsize : v.length < Usize.max) :
   v.insert i x ⦃ nv => nv.val = v.val.insertIdx i x ⦄ := by
   simp [insert, *]
@@ -401,6 +401,21 @@ theorem alloc.vec.from_elem_spec {T : Type _} (cloneInst : core.clone.Clone T)
   apply spec_bind (@List.clone_spec _ cloneInst.clone (List.replicate n.val x) (by intros; simp_all))
   intro l hl
   simp [hl]
+
+/-- What `vec![x; n]` expands to. -/
+@[expose, rust_fun "alloc::vec::from_elem_global"]
+def alloc.vec.from_elem_global
+  {T : Type _} (cloneInst : core.clone.Clone T)
+  (x : T) (n : Usize) : Result (alloc.vec.Vec T) :=
+  alloc.vec.from_elem cloneInst x n
+
+@[step]
+theorem alloc.vec.from_elem_global_spec {T : Type _} (cloneInst : core.clone.Clone T)
+  (x : T) (n : Usize) (h : cloneInst.clone x = ok x) :
+  alloc.vec.from_elem_global cloneInst x n ⦃ v =>
+  v.val = List.replicate n.val x ∧
+  v.length = n.val ⦄ :=
+  alloc.vec.from_elem_spec cloneInst x n h
 
 @[expose, rust_fun "alloc::vec::{alloc::vec::Vec<@T>}::with_capacity" -canFail -lift]
 def alloc.vec.Vec.with_capacity (T : Type _) (_ : Usize) : alloc.vec.Vec T := Vec.new T
