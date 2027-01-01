@@ -77,23 +77,45 @@ def mk_into
   then ok (Dyn.mk _ IntoInst x)
   else ok (Dyn.mk _ IntoInst1 y)
 
+/-- [dyn::touch_dyn]:
+    Source: 'tests/src/dyn.rs', lines 50:0-50:49 -/
+def touch_dyn
+  (_d : Dyn (fun _dyn => Trait _dyn)) (_x : Std.U32) :
+  Result ((Dyn (fun _dyn => Trait _dyn)) × Std.U32)
+  := do
+  ok (_d, _x)
+
+/-- [dyn::touch_box]:
+    Source: 'tests/src/dyn.rs', lines 54:0-54:63 -/
+def touch_box
+  (_b : Dyn (fun _dyn => Trait _dyn)) (_x : Std.U32) :
+  Result ((Dyn (fun _dyn => Trait _dyn)) × Std.U32)
+  := do
+  ok (_b, _x)
+
+/-- [dyn::read_box]:
+    Source: 'tests/src/dyn.rs', lines 57:0-57:61 -/
+def read_box
+  (_b : Dyn (fun _dyn => Trait _dyn)) (_x : Std.U32) : Result Std.U32 := do
+  ok _x
+
 /-- Trait declaration: [dyn::Trivial]
-    Source: 'tests/src/dyn.rs', lines 48:0-48:16 -/
+    Source: 'tests/src/dyn.rs', lines 59:0-59:16 -/
 structure Trivial (Self : Type _) where
 
 /-- [dyn::dyn_closure::{closure}]
-    Source: 'tests/src/dyn.rs', lines 51:12-51:33 -/
+    Source: 'tests/src/dyn.rs', lines 62:12-62:33 -/
 @[reducible]
 def dyn_closure.closure (T0 : Type _) := Unit
 
 /-- [dyn::dyn_closure]:
-    Source: 'tests/src/dyn.rs', lines 50:0-52:1 -/
+    Source: 'tests/src/dyn.rs', lines 61:0-63:1 -/
 def dyn_closure
   {T0 : Type _} (TrivialInst : Trivial T0) (t : T0) : Result Unit := do
   ok ()
 
 /-- [dyn::dyn_closure::{impl core::ops::function::Fn<(u32,), u32> for dyn::dyn_closure::{closure}<T0>}::call]:
-    Source: 'tests/src/dyn.rs', lines 51:12-51:33 -/
+    Source: 'tests/src/dyn.rs', lines 62:12-62:33 -/
 def dyn_closure.closure.Insts.CoreOpsFunctionFnTupleU32U32.call
   {T0 : Type _} (TrivialInst : Trivial T0) (c : dyn_closure.closure T0)
   (tupled_args : Std.U32) :
