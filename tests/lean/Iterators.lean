@@ -449,8 +449,8 @@ def copy_arrays_loop.body
   | none => ok (done dst)
   | some i =>
     let i1 ← Array.index_usize src i
-    let a ← Array.update dst i i1
-    ok (cont (iter1, a))
+    let dst1 ← Array.update dst i i1
+    ok (cont (iter1, dst1))
 
 /-- [iterators::copy_arrays]: loop 0:
     Source: 'tests/src/iterators.rs', lines 63:4-65:5 -/

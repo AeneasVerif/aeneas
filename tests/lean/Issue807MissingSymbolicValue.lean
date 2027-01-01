@@ -41,8 +41,8 @@ def to_bytes_loop.body
   | some i =>
     let i1 ← Array.index_usize x.elements i
     let i2 ← 2#usize * i
-    let s ← Slice.update bytes i2 i1
-    ok (cont (iter1, s))
+    let bytes1 ← Slice.update bytes i2 i1
+    ok (cont (iter1, bytes1))
 
 /-- [issue_807_missing_symbolic_value::to_bytes]: loop 0:
     Source: 'tests/src/issue-807-missing-symbolic-value.rs', lines 8:4-10:5 -/

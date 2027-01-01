@@ -138,9 +138,9 @@ def update_array_loop0_loop0.body
   := do
   if j < 4#usize
   then
-    let a ← Array.update out j 1#u8
+    let out1 ← Array.update out j 1#u8
     let j1 ← j + 1#usize
-    ok (cont (a, j1))
+    ok (cont (out1, j1))
   else ok (done out)
 
 /-- [loops_nested::update_array]: loop 1:
@@ -163,10 +163,10 @@ def update_array_loop0.body
   := do
   if i < 4#usize
   then
-    let a ← Array.update out i 0#u8
-    let out1 ← update_array_loop0_loop0 a 0#usize
+    let out1 ← Array.update out i 0#u8
+    let out2 ← update_array_loop0_loop0 out1 0#usize
     let i1 ← i + 1#usize
-    ok (cont (out1, i1))
+    ok (cont (out2, i1))
   else ok (done ())
 
 /-- [loops_nested::update_array]: loop 0:
@@ -351,9 +351,9 @@ def generate_matrix_inner_loop.body
     let (i, index_mut_back) ← Array.index_mut_usize a_transpose j
     let (state1, i1) ← sample_ntt state i
     let j1 ← j + 1#usize
-    let a := index_mut_back i1
-    let k := atranspose_mut_back a
-    ok (cont (k, state1, j1))
+    let a_transpose1 := index_mut_back i1
+    let key1 := atranspose_mut_back a_transpose1
+    ok (cont (key1, state1, j1))
   else ok (done (key, state))
 
 /-- [loops_nested::generate_matrix_inner]: loop 0:
@@ -399,9 +399,9 @@ def generate_matrix_loop0_loop0.body
     let (i4, index_mut_back) ← Array.index_mut_usize a_transpose i3
     let (state_work3, i5) ← sample_ntt state_work2 i4
     let j1 ← j + 1#u8
-    let a := index_mut_back i5
-    let k := atranspose_mut_back a
-    ok (cont (k, state_work3, coordinates1, j1))
+    let a_transpose1 := index_mut_back i5
+    let key1 := atranspose_mut_back a_transpose1
+    ok (cont (key1, state_work3, coordinates1, j1))
   else ok (done (key, state_work, coordinates))
 
 /-- [loops_nested::generate_matrix]: loop 1:
@@ -431,11 +431,11 @@ def generate_matrix_loop0.body
   := do
   if i < 4#u8
   then
-    let a ← Array.update coordinates 1#usize i
-    let (key1, state_work1, coordinates1) ←
-      generate_matrix_loop0_loop0 key state_base state_work a i 0#u8
+    let coordinates1 ← Array.update coordinates 1#usize i
+    let (key1, state_work1, coordinates2) ←
+      generate_matrix_loop0_loop0 key state_base state_work coordinates1 i 0#u8
     let i1 ← i + 1#u8
-    ok (cont (key1, state_work1, coordinates1, i1))
+    ok (cont (key1, state_work1, coordinates2, i1))
   else ok (done (key, state_work))
 
 /-- [loops_nested::generate_matrix]: loop 0:

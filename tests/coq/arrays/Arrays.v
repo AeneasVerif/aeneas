@@ -620,9 +620,9 @@ Fixpoint zero_slice_loop
   | S n1 =>
     if i s< len
     then (
-      s <- slice_update_usize a i 0%u8;
+      a1 <- slice_update_usize a i 0%u8;
       i1 <- usize_add i 1%usize;
-      zero_slice_loop n1 s i1 len)
+      zero_slice_loop n1 a1 i1 len)
     else Ok a
   end
 .
@@ -695,12 +695,12 @@ Fixpoint add_acc_loop
     if i s< 256%usize
     then (
       a <- array_index_usize pa_src i;
-      a1 <- array_update_usize pa_src i 0%u32;
+      pa_src1 <- array_update_usize pa_src i 0%u32;
       c <- array_index_usize pe_dst i;
       c1 <- u32_add c a;
-      a2 <- array_update_usize pe_dst i c1;
+      pe_dst1 <- array_update_usize pe_dst i c1;
       i1 <- usize_add i 1%usize;
-      add_acc_loop n1 a1 a2 i1)
+      add_acc_loop n1 pa_src1 pe_dst1 i1)
     else Ok (pa_src, pe_dst)
   end
 .

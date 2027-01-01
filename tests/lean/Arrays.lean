@@ -608,9 +608,10 @@ def zero_slice_loop.body
   Result (ControlFlow ((Slice Std.U8) × Std.Usize) (Slice Std.U8))
   := do
   if i < len
-  then let s ← Slice.update a i 0#u8
-       let i1 ← i + 1#usize
-       ok (cont (s, i1))
+  then
+    let a1 ← Slice.update a i 0#u8
+    let i1 ← i + 1#usize
+    ok (cont (a1, i1))
   else ok (done a)
 
 /-- [arrays::zero_slice]: loop 0:
@@ -707,12 +708,12 @@ def add_acc_loop.body
   if i < 256#usize
   then
     let a ← Array.index_usize paSrc i
-    let a1 ← Array.update paSrc i 0#u32
+    let paSrc1 ← Array.update paSrc i 0#u32
     let c ← Array.index_usize peDst i
     let c1 ← c + a
-    let a2 ← Array.update peDst i c1
+    let peDst1 ← Array.update peDst i c1
     let i1 ← i + 1#usize
-    ok (cont (a1, a2, i1))
+    ok (cont (paSrc1, peDst1, i1))
   else ok (done (paSrc, peDst))
 
 /-- [arrays::add_acc]: loop 0:

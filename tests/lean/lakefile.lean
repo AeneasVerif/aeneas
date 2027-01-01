@@ -14,6 +14,7 @@ package «tests» {}
 @[default_target] lean_lib Arrays
 @[default_target] lean_lib ArraysDefs
 @[default_target] lean_lib ArraySliceIndex
+@[default_target] lean_lib ArrayWriteThenLoop
 @[default_target] lean_lib AsMut
 @[default_target] lean_lib AssertCfg
 @[default_target] lean_lib Avl
@@ -54,6 +55,7 @@ package «tests» {}
 @[default_target] lean_lib Issue1138SlicePositivity
 @[default_target] lean_lib Issue1140GlobalLoop
 @[default_target] lean_lib Issue1141ImplFnRef
+@[default_target] lean_lib Issue1186ArrayOfSlices
 @[default_target] lean_lib Issue1206LoopBreak
 @[default_target] lean_lib Issue1207ClosureSignatureRegions
 @[default_target] lean_lib Issue1250AnonymousConst
@@ -84,6 +86,7 @@ package «tests» {}
 @[default_target] lean_lib ListBorrows
 @[default_target] lean_lib Loops
 @[default_target] lean_lib LoopsAdts
+@[default_target] lean_lib LoopSharedBorrowOfBorrow
 @[default_target] lean_lib LoopSharedBorrowProj
 @[default_target] lean_lib LoopSharedLoanInJoin
 @[default_target] lean_lib LoopsIssues
