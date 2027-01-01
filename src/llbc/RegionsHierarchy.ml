@@ -179,7 +179,8 @@ let sig_static_interacts_with_other_regions (span : Meta.span option)
     object can have are the regions which outlive ['r]. We raise an error if an
     input of the signature has a mutable borrow for such a region, with two
     exceptions:
-    - the trait object is below a shared borrow, which freezes it;
+    - the trait object is below a shared borrow, which freezes it (assuming no
+      interior mutability);
     - the trait object is below a mutable borrow whose region is in the group of
       ['r] (for instance [&'a mut (dyn Tr + 'a)], that is [&mut dyn Tr]): the
       backward function of this group gives the trait object back.
